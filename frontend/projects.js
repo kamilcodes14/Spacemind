@@ -75,12 +75,11 @@ export async function chooseProjectForExecution(execution) {
     ),
     select,
     button('Save', async () => {
-      await request('/project-items', {
-        project_id: select.value,
-        title:
-          (snapshot.context?.kind || 'Python') + ' · ' + snapshot.completed_at,
-        execution: snapshot,
-      });
+      await window.SpaceMindBackend.saveScienceExperiment(
+        select.value,
+        (snapshot.context?.kind || 'Python') + ' · ' + snapshot.completed_at,
+        { schema: 'spacemind.experiment.v1', execution: snapshot },
+      );
       dialog.close();
       window.SpaceMindUI.toast('Calculation saved.');
     }),
@@ -126,10 +125,11 @@ export async function mountProjects(host, { readPaper, openChat }) {
     )
       return;
     const version = ++detailVersion;
-    const [{ project, items }, papers, chats] = await Promise.all([
+    const [{ project, items }, papers, chats, experiments] = await Promise.all([
       request('/projects/' + id),
       request('/papers'),
       request('/chats'),
+      window.SpaceMindBackend.listScienceExperiments(id),
     ]);
     if (!host.isConnected || version !== detailVersion) return;
     content.replaceChildren(el('h3', project.name));
@@ -211,6 +211,28 @@ export async function mountProjects(host, { readPaper, openChat }) {
         }),
       );
       content.append(card);
+    }
+    if (experiments.length) {
+      content.append(el('h3', 'Saved reproducible experiments'));
+      for (const experiment of experiments) {
+        const card = el('article');
+        card.className = 'resource-card';
+        card.append(
+          el('h4', experiment.title),
+          el('p', 'Private artifact · ' + experiment.artifact_size_bytes.toLocaleString() + ' bytes · SHA-256 ' + experiment.sha256),
+          button('Download experiment artifact', async () => {
+            const result = await window.SpaceMindBackend.downloadScienceExperiment(experiment.id);
+            const text = await result.file.text();
+            downloadArtifact(text, result.fileName, 'application/json');
+          }),
+          button('Delete experiment', async () => {
+            if (!confirm('Permanently delete this saved experiment artifact?')) return;
+            await window.SpaceMindBackend.deleteScienceExperiment(experiment.id);
+            await detail(id);
+          }),
+        );
+        content.append(card);
+      }
     }
     content.append(
       button('Export project index', () =>
