@@ -22,7 +22,8 @@ export function restoreReport(candidate, expected, cases) {
   if (!candidate) return { report: createReport(expected), resumed: false, reason: 'No previous checkpoint.' };
   const mismatches = [];
   for (const key of ['schema_version', 'target', 'rubric_version', 'dataset_sha256', 'backend_revision']) {
-    const expectedValue = key === 'rubric_version' ? expected.rubricVersion
+    const expectedValue = key === 'schema_version' ? 2
+      : key === 'rubric_version' ? expected.rubricVersion
       : key === 'dataset_sha256' ? expected.datasetHash
       : key === 'backend_revision' ? expected.backendRevision
       : expected[key];
