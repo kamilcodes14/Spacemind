@@ -86,12 +86,3 @@ jobs:
           path: evals/checkpoint/latest-report.json
           if-no-files-found: error
           retention-days: 90
-
-      - name: Upload readable capture report
-        if: always() && hashFiles('evals/latest-report.json') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: astronomy-evaluation-${{ github.run_id }}
-          path: evals/latest-report.json
-          if-no-files-found: error
-          retention-days: 90
