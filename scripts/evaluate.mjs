@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {elements,hohmann,BODIES} from '../frontend/science/orbits.js';
 import {dimensions} from './eval-review.mjs';
 const cases=JSON.parse(await readFile('evals/space-questions.json','utf8'));
-assert.equal(cases.length,25);assert.equal(new Set(cases.map(c=>c.id)).size,50);
+assert.equal(cases.length,50);assert.equal(new Set(cases.map(c=>c.id)).size,50);
 let numerical=0;
 for(const c of cases){
  assert(c.question&&c.gold_answer&&c.category&&c.mode);
