@@ -22,10 +22,13 @@ after every question. The resumable workflow processes one question per hourly r
 the latest matching GitHub Actions checkpoint artifact, and retries failed cases on later
 runs. It refuses to combine checkpoints when dataset, rubric or deployed backend revision
 differs. A backend deployment change starts a fresh baseline. Interrupted or partial captures
-remain incomplete and must not be presented as a 50-question baseline. Checkpoint artifacts
-contain prompts, model answers and cited excerpts; restrict repository Actions/artifact
-access to trusted collaborators and delete artifacts according to the project's retention
-policy. The workflow currently retains checkpoints for 90 days.
+remain incomplete and must not be presented as a 50-question baseline. Checkpoint artifacts contain prompts, model answers and cited excerpts, so the workflow
+encrypts the checkpoint JSON using AES-256-GCM with a key derived from the dedicated
+evaluation account password via scrypt. The password must be at least 16 characters.
+Only the encrypted checkpoint is uploaded; the readable report remains a temporary runner
+file and is uploaded separately only if the repository is private. Keep repository Actions
+and artifact access restricted to trusted collaborators and delete artifacts according to
+the project's retention policy. The workflow retains encrypted checkpoints for 90 days.
 
 Exit 2 means captured but awaiting review; exit 1 means preflight/runtime failure.
 Reports include UTC execution date, source revision, dataset hash, modes, captured
