@@ -39,8 +39,11 @@ const checkpoint=async()=>{
   report.summary=summarize(report);
   report.capture_complete=isComplete(report,cases);
   report.status=report.capture_complete?'awaiting_independent_review':'capturing';
+  const serialized=JSON.stringify(report,null,2);
+  await mkdir('evals/checkpoint',{recursive:true});
+  await writeFile(checkpointPath,serialized);
   for(const file of ['evals/latest-report.json',`evals/reports/${stamp}.json`])
-    await writeFile(file,JSON.stringify(report,null,2));
+    await writeFile(file,serialized);
 };
 const client=createClient(base,process.env.SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const auth=await client.auth.signInWithPassword({email:process.env.EVAL_EMAIL,password:process.env.EVAL_PASSWORD});
