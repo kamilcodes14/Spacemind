@@ -9,98 +9,16 @@ const client = createClient(__SUPABASE_URL__, __SUPABASE_KEY__, {
     flowType: 'pkce',
   },
 });
-const callbackURL = new URL(location.href);
-const callbackParams = new URLSearchParams(callbackURL.hash.slice(1));
-const callbackValue = (key) =>
-  callbackURL.searchParams.get(key) || callbackParams.get(key);
-function callbackMessage(error) {
-  const code = error?.code || error?.details?.code || error?.name || 'unknown';
-  const messages = {
-    access_denied:
-      'Sign-in was cancelled. Choose your sign-in provider to start again.',
-    pkce_code_verifier_not_found:
-      'This browser lost the pending sign-in. Open SpaceMind directly in Safari and start sign-in there, keeping the same tab.',
-    AuthPKCECodeVerifierMissingError:
-      'This browser lost the pending sign-in. Open SpaceMind directly in Safari and start sign-in there, keeping the same tab.',
-    flow_state_not_found:
-      'This sign-in has already been used or expired. Start a new sign-in from SpaceMind.',
-    flow_state_expired:
-      'This sign-in expired. Start a new sign-in from SpaceMind.',
-    bad_code_verifier:
-      'Another sign-in replaced this attempt. Close other SpaceMind login tabs and start one new sign-in.',
-    AuthRetryableFetchError:
-      'The login service could not be reached. Check your connection and start sign-in again.',
-    AuthInvalidTokenResponseError:
-      'The login service returned an incomplete session. Please share this error code so we can investigate.',
-  };
-  // Show only a bounded identifier, never provider descriptions, URLs or tokens.
-  const safeCode = /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(code) ? code : 'unknown';
-  return (
-    (messages[code] ||
-      'SpaceMind could not finish signing you in. Please share the error code below.') +
-    ' [AUTH: ' +
-    safeCode +
-    ']'
-  );
-}
+// Restore an existing anonymous session or create one silently for a new visitor.
 const ready = (async () => {
-  const isCallback = Boolean(
-    callbackValue('code') ||
-    callbackValue('error') ||
-    callbackValue('error_code') ||
-    callbackValue('error_description'),
-  );
-  try {
-    const { error: initialError } = await client.auth.initialize();
-    if (initialError) throw initialError;
-    if (
-      callbackValue('error') ||
-      callbackValue('error_code') ||
-      callbackValue('error_description')
-    )
-      throw {
-        code:
-          callbackValue('error_code') ||
-          callbackValue('error') ||
-          'provider_error',
-      };
-    const code = callbackValue('code');
-    if (code) {
-      const flowId = callbackValue('sb_flow_id');
-      const { data, error } = await client.auth.exchangeCodeForSession(
-        code,
-        flowId ? { flowId } : undefined,
-      );
-      if (error) throw error;
-      if (!data?.session) throw { code: 'session_missing' };
-    }
-    // Public visitors receive a private anonymous session automatically.
-    // Supabase persists it in this browser; no email, password, or OAuth is needed.
-    const { data: sessionData, error: sessionError } = await client.auth.getSession();
-    if (sessionError) throw sessionError;
-    if (!sessionData?.session) {
-      const { data: guestData, error: guestError } = await client.auth.signInAnonymously({
-        options: { data: { name: 'Researcher' } },
-      });
-      if (guestError) throw guestError;
-      if (!guestData?.session) throw new Error('Anonymous research session was not created.');
-    }
-  } catch (error) {
-    window.SpaceMindAuthError = callbackMessage(error);
-  } finally {
-    if (isCallback) {
-      const clean = new URL(location.href);
-      for (const key of [
-        'code',
-        'sb_flow_id',
-        'error',
-        'error_code',
-        'error_description',
-      ])
-        clean.searchParams.delete(key);
-      clean.hash = '';
-      history.replaceState(history.state, '', clean.href);
-    }
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  if (!data?.session) {
+    const { data: guest, error: guestError } = await client.auth.signInAnonymously({
+      options: { data: { name: 'Researcher' } },
+    });
+    if (guestError) throw guestError;
+    if (!guest?.session) throw new Error('Anonymous research session was not created.');
   }
 })();
 const defaults = {
