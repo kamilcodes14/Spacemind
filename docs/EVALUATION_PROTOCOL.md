@@ -16,9 +16,16 @@ The runner creates a separate test chat per question, uses Auto mode as recorded
 case, respects 30/hour quota, refreshes the normal session, and checks persisted answer
 text through that account's RLS. It does not read other users' chats. Evaluation chats
 are retained for audit; delete them through the test account when no longer needed.
-A 50-question capture may cross an hourly quota boundary. Reports checkpoint after each
-question and before waiting; automatic restart/resume is not implemented. An interrupted
-capture is incomplete and must not be presented as a 50-question baseline.
+The deployed account is rate-limited to 30 research requests per hour; observed provider
+and application quota responses may impose a lower effective rate. The runner checkpoints
+after every question. The resumable workflow processes one question per hourly run, restores
+the latest matching GitHub Actions checkpoint artifact, and retries failed cases on later
+runs. It refuses to combine checkpoints when dataset, rubric or deployed backend revision
+differs. A backend deployment change starts a fresh baseline. Interrupted or partial captures
+remain incomplete and must not be presented as a 50-question baseline. Checkpoint artifacts
+contain prompts, model answers and cited excerpts; restrict repository Actions/artifact
+access to trusted collaborators and delete artifacts according to the project's retention
+policy. The workflow currently retains checkpoints for 90 days.
 
 Exit 2 means captured but awaiting review; exit 1 means preflight/runtime failure.
 Reports include UTC execution date, source revision, dataset hash, modes, captured
