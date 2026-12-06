@@ -98,9 +98,6 @@ function applyPreferences(prefs) {
   );
   $('researchMode').value = prefs.mode;
   $('answerDepth').value = prefs.depth;
-  $('motionToggle').textContent = prefs.motion ? 'Ⅱ' : '▷';
-  $('motionToggle').setAttribute('aria-label', prefs.motion ? 'Pause background animation' : 'Resume background animation');
-  $('motionToggle').title = prefs.motion ? 'Pause background animation' : 'Resume background animation';
 }
 async function enterWorkspace(user) {
   state.user = user;
@@ -881,20 +878,6 @@ $('saveSettings').onclick = async () => {
     $('settingsStatus').textContent = e.message;
   } finally {
     $('saveSettings').disabled = false;
-  }
-};
-$('motionToggle').onclick = async () => {
-  if (!state.user) return;
-  const prefs = { ...state.user.settings, motion: !state.user.settings.motion };
-  if (prefs.motion && !(prefs.speed > 0)) prefs.speed = 0.5;
-  try {
-    state.user = await api('/auth/me', {
-      method: 'PATCH',
-      body: JSON.stringify({ name: state.user.name, settings: prefs }),
-    });
-    applyPreferences(prefs);
-  } catch (e) {
-    toast(e.message);
   }
 };
 $('exportData').onclick = async () => {
