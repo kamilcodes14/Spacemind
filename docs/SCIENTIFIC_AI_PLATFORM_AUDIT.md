@@ -39,7 +39,7 @@ Existing relevant files include:
 Observed capabilities:
 
 - Mission Lab already exposes astronomy and space-science workflows, including orbital calculations, NASA archive/provider queries, light-curve/CSV-oriented tools, and a Python workspace.
-- The Python worker loads Pyodide 0.14? **Correction:** the repository URL/config identifies Pyodide release `v314.0.7`; it loads NumPy, SciPy, Astropy, Matplotlib and micropip.
+- The Python worker loads Pyodide release `v314.0.7`; it loads NumPy, SciPy, Astropy, Matplotlib and micropip.
 - The worker has a fixed optional-package allowlist for Skyfield and SpiceyPy.
 - File uploads are temporary to the browser Python session, constrained by filename validation and a 64 MiB per-file limit in the worker.
 - The UI explicitly tells users execution is on their device and that stopping/resetting clears the session.
