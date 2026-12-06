@@ -78,8 +78,11 @@ def _records_csv(raw: bytes) -> tuple[list[str], list[dict[str, Any]]]:
 
 def _records_json(raw: bytes) -> tuple[list[str], list[dict[str, Any]]]:
     try:
-        payload = json.loads(raw.decode("utf-8-sig", errors="strict"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        payload = json.loads(
+            raw.decode("utf-8-sig", errors="strict"),
+            parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"Invalid JSON constant: {value}")),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise DatasetError("JSON must be valid UTF-8 JSON.") from exc
     if isinstance(payload, dict):
         payload = payload.get("rows")
