@@ -12,6 +12,8 @@ export function cors(req, allowed) {
     'https://spacemind-frontend.vercel.app',
     // Exact no-login preview deployment; do not trust arbitrary Vercel previews.
     'https://spacemind-frontend-npy8r94dz-syed-kamil.vercel.app',
+    // Stable alias for the no-login preview branch.
+    'https://spacemind-frontend-git-feat-public-access-no-login-syed-kamil.vercel.app',
     // Exact first-party branch alias; do not trust arbitrary Vercel previews.
     'https://spacemind-frontend-git-codex-tier2-citation-exports-syed-kamil.vercel.app',
     ...allowed
