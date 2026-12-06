@@ -27,6 +27,14 @@ npm run build
 
 Deploy `dist/`. On Vercel use the **repository root**, framework **Other**, build command **npm run build**, and output `dist`. Do not deploy the unbuilt `frontend/` folder. Public Supabase configuration is bundled at build time; model/search keys belong only in Edge Function secrets.
 
+## Python scientific dataset inspection (new foundation)
+
+The Python scientific domain package now includes a bounded, non-executing dataset inspection core for CSV and JSON, with optional FITS support when Astropy is installed. It reports file size and SHA-256, row/column counts, inferred column types, missing values, numeric summaries and a 20-row preview. Default limits are 20 MiB, 100,000 rows, 256 columns and 100,000 characters per cell.
+
+This is an initial backend-neutral foundation, not yet a connected upload UI, persistent dataset library, server-side analysis service or full scientific validation system. Inferred numeric columns do not establish units, calibration, uncertainty or scientific meaning. See [Python science platform architecture](docs/architecture/PYTHON_SCIENCE_PLATFORM.md) and [dataset inspection contract](docs/architecture/FEATURE_3_DATASET_CONTRACT.md).
+
+Run its tests with `python -m unittest tests.test_science_datasets -v`.
+
 ## Python astronomy research and Mission Lab
 
 Python is a major part of SpaceMind's scientific-computing workflow, even though the currently supported hosted chat/research backend runs on Supabase Edge Functions. Mission Lab generates Python calculations for local/browser research execution; the legacy local research engine also retains Python ingestion and retrieval code.
