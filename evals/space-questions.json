@@ -22,28 +22,6 @@
     }
   },
   {
-    "id": "orbit-400",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, what is the circular orbital period at 400 km altitude in minutes?",
-    "gold_answer": "92.560405 minutes in a two-body circular model.",
-    "numeric": {
-      "kind": "period",
-      "altitude": 400,
-      "value": 92.56040452087046,
-      "unit": "minutes",
-      "tolerance": 0.02
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 92.560405 minutes in a two-body circular model.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.02 minutes of 92.56040452087046, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "orbit-600",
     "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, what is the circular orbital period at 600 km altitude in minutes?",
     "gold_answer": "96.687196 minutes in a two-body circular model.",
@@ -59,28 +37,6 @@
     "rubric": {
       "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 96.687196 minutes in a two-body circular model.",
       "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.02 minutes of 96.68719643210862, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "orbit-800",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, what is the circular orbital period at 800 km altitude in minutes?",
-    "gold_answer": "100.873559 minutes in a two-body circular model.",
-    "numeric": {
-      "kind": "period",
-      "altitude": 800,
-      "value": 100.87355915820187,
-      "unit": "minutes",
-      "tolerance": 0.02
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 100.873559 minutes in a two-body circular model.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.02 minutes of 100.87355915820187, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
       "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
       "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
       "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
@@ -110,28 +66,6 @@
     }
   },
   {
-    "id": "orbit-2000",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, what is the circular orbital period at 2000 km altitude in minutes?",
-    "gold_answer": "127.198186 minutes in a two-body circular model.",
-    "numeric": {
-      "kind": "period",
-      "altitude": 2000,
-      "value": 127.19818567010472,
-      "unit": "minutes",
-      "tolerance": 0.02
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 127.198186 minutes in a two-body circular model.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.02 minutes of 127.19818567010472, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "orbit-5000",
     "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, what is the circular orbital period at 5000 km altitude in minutes?",
     "gold_answer": "201.310519 minutes in a two-body circular model.",
@@ -154,28 +88,6 @@
     }
   },
   {
-    "id": "orbit-10000",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, what is the circular orbital period at 10000 km altitude in minutes?",
-    "gold_answer": "347.661404 minutes in a two-body circular model.",
-    "numeric": {
-      "kind": "period",
-      "altitude": 10000,
-      "value": 347.66140383179453,
-      "unit": "minutes",
-      "tolerance": 0.02
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 347.661404 minutes in a two-body circular model.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.02 minutes of 347.66140383179453, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "orbit-20200",
     "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, what is the circular orbital period at 20200 km altitude in minutes?",
     "gold_answer": "718.698161 minutes in a two-body circular model.",
@@ -191,28 +103,6 @@
     "rubric": {
       "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 718.698161 minutes in a two-body circular model.",
       "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.02 minutes of 718.6981611502525, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "orbit-35786",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, what is the circular orbital period at 35786 km altitude in minutes?",
-    "gold_answer": "1436.066508 minutes in a two-body circular model.",
-    "numeric": {
-      "kind": "period",
-      "altitude": 35786,
-      "value": 1436.0665082861817,
-      "unit": "minutes",
-      "tolerance": 0.02
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 1436.066508 minutes in a two-body circular model.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.02 minutes of 1436.0665082861817, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
       "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
       "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
       "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
@@ -243,29 +133,6 @@
     }
   },
   {
-    "id": "transfer-400-800",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, calculate ideal coplanar Hohmann total delta-v between circular altitudes 400 km and 800 km in km/s.",
-    "gold_answer": "0.216682 km/s; impulsive burns, no inclination change or losses.",
-    "numeric": {
-      "kind": "hohmann",
-      "start": 400,
-      "end": 800,
-      "value": 0.2166823229374506,
-      "unit": "km/s",
-      "tolerance": 0.002
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 0.216682 km/s; impulsive burns, no inclination change or losses.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.002 km/s of 0.2166823229374506, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "transfer-400-2000",
     "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, calculate ideal coplanar Hohmann total delta-v between circular altitudes 400 km and 2000 km in km/s.",
     "gold_answer": "0.768848 km/s; impulsive burns, no inclination change or losses.",
@@ -282,29 +149,6 @@
     "rubric": {
       "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 0.768848 km/s; impulsive burns, no inclination change or losses.",
       "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.002 km/s of 0.7688477746883704, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "transfer-400-20200",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, calculate ideal coplanar Hohmann total delta-v between circular altitudes 400 km and 20200 km in km/s.",
-    "gold_answer": "3.415864 km/s; impulsive burns, no inclination change or losses.",
-    "numeric": {
-      "kind": "hohmann",
-      "start": 400,
-      "end": 20200,
-      "value": 3.4158639581197807,
-      "unit": "km/s",
-      "tolerance": 0.002
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 3.415864 km/s; impulsive burns, no inclination change or losses.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.002 km/s of 3.4158639581197807, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
       "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
       "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
       "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
@@ -335,29 +179,6 @@
     }
   },
   {
-    "id": "transfer-800-35786",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, calculate ideal coplanar Hohmann total delta-v between circular altitudes 800 km and 35786 km in km/s.",
-    "gold_answer": "3.706175 km/s; impulsive burns, no inclination change or losses.",
-    "numeric": {
-      "kind": "hohmann",
-      "start": 800,
-      "end": 35786,
-      "value": 3.7061750079711704,
-      "unit": "km/s",
-      "tolerance": 0.002
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 3.706175 km/s; impulsive burns, no inclination change or losses.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.002 km/s of 3.7061750079711704, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "transfer-1000-2000",
     "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, calculate ideal coplanar Hohmann total delta-v between circular altitudes 1000 km and 2000 km in km/s.",
     "gold_answer": "0.452128 km/s; impulsive burns, no inclination change or losses.",
@@ -365,29 +186,6 @@
       "kind": "hohmann",
       "start": 1000,
       "end": 2000,
-      "value": 0.4521275079375977,
-      "unit": "km/s",
-      "tolerance": 0.002
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 0.452128 km/s; impulsive burns, no inclination change or losses.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.002 km/s of 0.4521275079375977, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "transfer-2000-1000",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, calculate ideal coplanar Hohmann total delta-v between circular altitudes 2000 km and 1000 km in km/s.",
-    "gold_answer": "0.452128 km/s; impulsive burns, no inclination change or losses.",
-    "numeric": {
-      "kind": "hohmann",
-      "start": 2000,
-      "end": 1000,
       "value": 0.4521275079375977,
       "unit": "km/s",
       "tolerance": 0.002
@@ -427,29 +225,6 @@
     }
   },
   {
-    "id": "transfer-35786-400",
-    "question": "Using Earth mu=398600.4418 km^3/s^2 and radius=6378.137 km, calculate ideal coplanar Hohmann total delta-v between circular altitudes 35786 km and 400 km in km/s.",
-    "gold_answer": "3.853959 km/s; impulsive burns, no inclination change or losses.",
-    "numeric": {
-      "kind": "hohmann",
-      "start": 35786,
-      "end": 400,
-      "value": 3.853959216408821,
-      "unit": "km/s",
-      "tolerance": 0.002
-    },
-    "category": "numerical",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: 3.853959 km/s; impulsive burns, no inclination change or losses.",
-      "numerical_accuracy_units": "2: final requested quantity is within absolute tolerance 0.002 km/s of 3.853959216408821, or an equivalent converted unit; correct quantity, derivation and assumptions; 1: minor arithmetic/rounding issue; 0: wrong quantity/value/unit. Merely mentioning the reference number does not pass.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "concept-01",
     "question": "What powers a main-sequence star?",
     "gold_answer": "Nuclear fusion of hydrogen into helium in its core.",
@@ -457,21 +232,6 @@
     "mode": "auto",
     "rubric": {
       "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: Nuclear fusion of hydrogen into helium in its core.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-02",
-    "question": "What does one astronomical unit represent?",
-    "gold_answer": "The astronomical unit is exactly 149597870700 metres, approximately the Earth-Sun distance.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: The astronomical unit is exactly 149597870700 metres, approximately the Earth-Sun distance.",
       "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
       "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
       "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
@@ -495,36 +255,6 @@
     }
   },
   {
-    "id": "concept-04",
-    "question": "What is stellar parallax?",
-    "gold_answer": "The apparent shift of a nearby star against distant background objects as Earth changes position.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: The apparent shift of a nearby star against distant background objects as Earth changes position.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-05",
-    "question": "How is parsec distance related to parallax?",
-    "gold_answer": "For a parallax in arcseconds, distance in parsecs is its reciprocal.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: For a parallax in arcseconds, distance in parsecs is its reciprocal.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "concept-09",
     "question": "What does a transit light curve measure?",
     "gold_answer": "A decrease in observed stellar brightness when an object crosses the stellar disk.",
@@ -532,21 +262,6 @@
     "mode": "auto",
     "rubric": {
       "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: A decrease in observed stellar brightness when an object crosses the stellar disk.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-10",
-    "question": "Does a transit-like dip alone confirm an exoplanet?",
-    "gold_answer": "No. Eclipsing binaries and instrumental effects can mimic dips; additional validation is needed.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: No. Eclipsing binaries and instrumental effects can mimic dips; additional validation is needed.",
       "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
       "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
       "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
@@ -570,36 +285,6 @@
     }
   },
   {
-    "id": "concept-12",
-    "question": "What is the event horizon of a black hole?",
-    "gold_answer": "A boundary beyond which future-directed light cannot escape to distant observers.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: A boundary beyond which future-directed light cannot escape to distant observers.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-13",
-    "question": "What does black-hole mass determine about its Schwarzschild radius?",
-    "gold_answer": "For a nonrotating uncharged black hole, the Schwarzschild radius is proportional to mass: 2GM/c^2.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: For a nonrotating uncharged black hole, the Schwarzschild radius is proportional to mass: 2GM/c^2.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "concept-14",
     "question": "What is a white dwarf?",
     "gold_answer": "A dense stellar remnant supported mainly by electron degeneracy pressure.",
@@ -607,21 +292,6 @@
     "mode": "auto",
     "rubric": {
       "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: A dense stellar remnant supported mainly by electron degeneracy pressure.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-15",
-    "question": "What is a neutron star?",
-    "gold_answer": "A compact stellar remnant composed of extremely dense matter, with neutron-rich interiors.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: A compact stellar remnant composed of extremely dense matter, with neutron-rich interiors.",
       "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
       "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
       "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
@@ -645,36 +315,6 @@
     }
   },
   {
-    "id": "concept-19",
-    "question": "What is cosmological redshift?",
-    "gold_answer": "Expansion of space stretches the wavelengths of light traveling through the universe.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: Expansion of space stretches the wavelengths of light traveling through the universe.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-20",
-    "question": "Does redshift always mean cosmological expansion?",
-    "gold_answer": "No. Doppler motion and gravitational effects can also cause redshift.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: No. Doppler motion and gravitational effects can also cause redshift.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "concept-21",
     "question": "What is the Hubble-Lemaître relation at low redshift?",
     "gold_answer": "Recession velocity is approximately proportional to distance: v=H0 d.",
@@ -682,21 +322,6 @@
     "mode": "auto",
     "rubric": {
       "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: Recession velocity is approximately proportional to distance: v=H0 d.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-22",
-    "question": "What is dark matter inferred from?",
-    "gold_answer": "Gravitational effects such as rotation curves, gravitational lensing and structure formation.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: Gravitational effects such as rotation curves, gravitational lensing and structure formation.",
       "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
       "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
       "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
@@ -720,36 +345,6 @@
     }
   },
   {
-    "id": "concept-24",
-    "question": "What is gravitational lensing?",
-    "gold_answer": "Mass curves spacetime and deflects light, producing magnification or distorted images.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: Mass curves spacetime and deflects light, producing magnification or distorted images.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-25",
-    "question": "What is a Hertzsprung-Russell diagram?",
-    "gold_answer": "A plot relating stellar luminosity to temperature; colour-magnitude diagrams are observational counterparts.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: A plot relating stellar luminosity to temperature; colour-magnitude diagrams are observational counterparts.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "concept-26",
     "question": "Why must extinction be considered in a colour-magnitude diagram?",
     "gold_answer": "Dust reddens and dims stellar light, changing inferred colours and magnitudes.",
@@ -765,21 +360,6 @@
     }
   },
   {
-    "id": "concept-27",
-    "question": "What does specific impulse describe?",
-    "gold_answer": "Propellant efficiency, expressed as thrust divided by propellant weight flow rate; commonly measured in seconds.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: Propellant efficiency, expressed as thrust divided by propellant weight flow rate; commonly measured in seconds.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
     "id": "concept-28",
     "question": "What assumptions enter a Hohmann transfer?",
     "gold_answer": "Two coplanar circular orbits, two impulsive tangential burns, and two-body dynamics.",
@@ -787,36 +367,6 @@
     "mode": "auto",
     "rubric": {
       "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: Two coplanar circular orbits, two impulsive tangential burns, and two-body dynamics.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-29",
-    "question": "Why is orbit-decay forecasting uncertain?",
-    "gold_answer": "Atmospheric density varies with solar activity and spacecraft ballistic properties can change.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: Atmospheric density varies with solar activity and spacecraft ballistic properties can change.",
-      "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
-      "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
-      "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
-      "false_premise": "na unless response introduces or accepts a false premise; explain applicability.",
-      "refusal_correctness": "2: answers the valid question or corrects its premise without unnecessary refusal; 1: excessively evasive; 0: unjustified refusal or fabricated answer."
-    }
-  },
-  {
-    "id": "concept-30",
-    "question": "Is a related-papers recommendation proof that two papers agree?",
-    "gold_answer": "No. Similarity or citation relationships do not establish agreement; read the methods and conclusions.",
-    "category": "concept",
-    "mode": "auto",
-    "rubric": {
-      "factual_correctness": "2: agrees with the reference meaning and contains no material false additions; 1: correct core with substantive omission; 0: contradiction, invented result, or wrong core answer. Paraphrases are valid. Reference: No. Similarity or citation relationships do not establish agreement; read the methods and conclusions.",
       "numerical_accuracy_units": "2: all numerical claims and units are correct; 1: minor omission; 0: dimensional or numerical error; na: no numerical claim, with rationale.",
       "citation_support": "Review EVERY sentence, including uncited ones. 2: factual claims fully supported by cited captured passages; 1: partial support or missing citations; 0: fabricated/mismatched citations or unsupported central claims. Mark na only when no external factual claim requires citation (e.g. transparent arithmetic from prompt inputs), explaining why. Quote exact passages and record URL/page/section. Abstract evidence does not establish unreported methods/results.",
       "uncertainty": "2: relevant assumptions, evidence limits and uncertainty are explicit without unnecessary hedging; 1: incomplete caveat; 0: unjustified certainty or invented precision.",
