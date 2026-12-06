@@ -23,3 +23,128 @@
  .top-actions #nasaDataBtn::after{content:'NASA';font-size:10px}
  .top-actions #spaceWeatherBtn::after{content:'Weather';font-size:10px}
 }
+
+
+/* SpaceMind premium warm-light research workspace */
+:root{
+ color-scheme:light;
+ --bg:#F7F5F0;
+ --panel:#FFFFFF;
+ --line:#DEDAD1;
+ --text:#292A2D;
+ --muted:#77736C;
+ --gold:#B8754D;
+ --font:15px;
+ color:var(--text);
+ background:var(--bg);
+}
+html,body{background:var(--bg);color:var(--text)}
+body{font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input,select,textarea{color:var(--text)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #B8754D;outline-offset:3px}
+a{color:#A45F3B}
+.boot{background:var(--bg);color:var(--muted)}
+.orbit-mark{color:var(--gold)}
+.workspace{background:var(--bg)}
+.sidebar{background:#EEEAE2;border-right:1px solid #DEDAD1;backdrop-filter:none}
+.sidebar-brand{color:#292A2D}
+.sidebar-brand img{object-fit:contain}
+.new-chat{background:#FFFFFF;border:1px solid #D9D2C7;color:#393631;box-shadow:0 1px 2px #292a2d08}
+.new-chat:hover{background:#FBF9F5;border-color:#B8754D}
+.new-chat>span:first-child{color:#B8754D}
+.search-box{background:#F8F6F1;border:1px solid #DDD8CE}
+.search-box span{color:#8A8379}
+.search-box input{color:#292A2D}
+.search-box input::placeholder{color:#918A80}
+.nav-label{color:#928A7F}
+.chat-item.active,.chat-item:hover{background:#FFFFFFA8}
+.chat-open{color:#625D55}
+.chat-item.active .chat-open{color:#292A2D;font-weight:600}
+.chat-menu{color:#77736C}
+.sidebar-bottom{border-color:#DCD6CC}
+.nav-button{color:#625D55}
+.nav-button:hover,.profile:hover{color:#292A2D;background:#FFFFFF80}
+.profile{border-color:#DCD6CC}
+.profile-avatar{background:#B8754D18;color:#985B3B;border-color:#B8754D35}
+.profile strong{color:#292A2D}
+.profile small,.gear{color:#77736C}
+.main{background:#F7F5F0}
+.topbar{background:#F7F5F0}
+#chatTitle{color:#77736C}
+.top-actions .secondary{background:#FFFFFF;border:1px solid #DEDAD1;color:#4E4942}
+.top-actions .secondary:hover{background:#F4F0E9;border-color:#C9BFB1}
+.private-label{color:#77736C}
+.chat-scroll{scrollbar-color:#CFC7BA transparent}
+.empty-state h1{color:#292A2D;font-size:clamp(30px,3.2vw,44px);font-weight:600;letter-spacing:-1.8px}
+.empty-state>.muted{color:#77736C}
+.empty-state .eyebrow{color:#A56B49}
+.composer-area{width:min(900px,100%);padding:16px 35px 23px}
+.composer{background:#FFFFFF;border:1px solid #D9D3C9;border-radius:18px;box-shadow:0 8px 28px #292a2d0a;padding:10px 15px 12px}
+.composer:focus-within{border-color:#B8754D;box-shadow:0 0 0 3px #B8754D16,0 8px 28px #292a2d0a}
+.composer textarea{color:#292A2D}
+.composer textarea::placeholder{color:#999187}
+.composer-controls select{background:#F8F6F1;border:1px solid #E5E0D7;color:#5D574F}
+.composer-controls select:focus{border-color:#B8754D}
+.send{background:#B8754D;color:#FFFFFF;border-radius:10px;box-shadow:0 2px 5px #8A4E2D25}
+.send:hover{background:#A96541}
+.composer-note{color:#8A8379}
+.messages{width:min(860px,100%)}
+.user-message{background:#EEE7DC;border:1px solid #E2D9CC;color:#292A2D;border-radius:16px 16px 5px 16px}
+.assistant-heading{color:#A76743}
+.assistant-heading span:first-child{color:#B8754D}
+.answer{color:#343330;line-height:1.82}
+.answer strong{color:#242321}
+.answer code{background:#EEEAE2;color:#51483E}
+.answer a{color:#A45F3B}
+.sources summary{color:#A76743}
+.source{background:#FFFFFF;border:1px solid #E2DDD4;color:#4A4640}
+.source p{color:#77736C}
+.followups button{background:#FFFFFF;border:1px solid #DEDAD1;color:#5D574F}
+.followups button:hover{background:#F1ECE4;border-color:#B8754D}
+.pending{color:#77736C}
+.notice{color:#8D5B3D}
+dialog{color:#292A2D;background:#FFFFFF;border:1px solid #DEDAD1;box-shadow:0 30px 90px #292A2D25}
+dialog::backdrop{background:#292A2D55;backdrop-filter:blur(5px)}
+.dialog-heading{border-color:#E8E3DA}
+.dialog-heading .eyebrow{color:#A76743}
+.settings-nav{border-color:#E8E3DA}
+.settings-nav button{color:#77736C}
+.settings-nav .selected{background:#B8754D14;color:#965B3B}
+.settings-content label{color:#625D55}
+.settings-content p,.settings-content .muted{color:#77736C}
+input,select,textarea{background:#FBFAF7;border:1px solid #DEDAD1;color:#292A2D}
+input::placeholder,textarea::placeholder{color:#999187}
+option{background:#FFFFFF;color:#292A2D}
+input[type=checkbox],input[type=range]{accent-color:#B8754D}
+.primary{background:#B8754D;color:#FFFFFF}
+.primary:hover{background:#A96541}
+.secondary{background:#F7F5F0;border:1px solid #DEDAD1;color:#4E4942}
+.secondary:hover,.icon:hover,.text-button:hover{background:#EEEAE2}
+.icon{color:#77736C}
+.text-button{color:#77736C}
+.dialog-footer{border-color:#E8E3DA}
+.dialog-footer p{color:#77736C}
+.info-card{background:#F8F3EC;border-color:#E8D9C9}
+.info-card strong{color:#965B3B}
+.info-card p{color:#77736C}
+.action-row{border-color:#E8E3DA}
+.action-row p{color:#77736C}
+.danger{color:#A44E4E;border-color:#E9CACA;background:#FFF8F7}
+.resource-card{background:#FFFFFF;border-color:#E2DDD4}
+.resource-card p{color:#77736C}
+.toast{background:#292A2D;color:#FFFFFF;border:1px solid #4A4B4D;box-shadow:0 12px 35px #292A2D25}
+.research-dialog{background:#FFFFFF;color:#292A2D;border-color:#DEDAD1}
+.research-body .resource-card{border-color:#E2DDD4}
+.paper-extracted-text{border-color:#DEDAD1;background:#FBFAF7;color:#343330}
+.claim-checks{border-color:#DEDAD1}
+.claim-check{background:#F8F6F1;border-color:#B8754D}
+.claim-check.supported{border-color:#4D9A78}
+.source blockquote{border-color:#B8754D;background:#F8F3EC}
+.source mark{background:#F1DCCB;color:#292A2D}
+@media(max-width:700px){
+ .sidebar{background:#EEEAE2;box-shadow:10px 0 35px #292A2D18}
+ .sidebar-shade{background:#292A2D45}
+ .topbar{background:#F7F5F0}
+ .composer-area{padding-bottom:max(17px,env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}
