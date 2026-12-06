@@ -30,6 +30,7 @@ const titles = {
   lagrange: 'Lagrange points',
   python: 'Python workspace',
   'mast-products': 'Observation products',
+  dataset: 'Scientific dataset library',
 };
 const defaults = {
   ...advancedDefaults,
@@ -279,6 +280,67 @@ async function fetchData(host, tool, trigger) {
     if (trigger) trigger.disabled = false;
   }
 }
+function mountDatasetLibrary(host) {
+  const panel = el('section', 'science-card');
+  panel.append(
+    el('p', 'science-note', 'Save CSV and JSON datasets privately to your SpaceMind account. Files are limited to 10 MiB. This library stores source files and metadata; analysis still runs in the existing browser Python runtime.'),
+  );
+  const file = el('input');
+  file.type = 'file';
+  file.accept = '.csv,.json,text/csv,application/json';
+  file.setAttribute('aria-label', 'Choose CSV or JSON dataset');
+  const status = el('p', 'science-status', 'Choose a dataset to save it to your private library.');
+  status.setAttribute('role', 'status');
+  const save = button('Save dataset privately', async () => {
+    if (!file.files?.[0]) throw Error('Choose a CSV or JSON file first.');
+    save.disabled = true;
+    try {
+      const result = await window.SpaceMindBackend.saveScienceDataset(file.files[0], {
+        client_validation: 'extension_and_size_only',
+        analysis_runtime: 'browser_pyodide',
+      });
+      status.textContent = 'Saved privately: ' + result.file_name + ' · SHA-256 ' + result.sha256;
+      file.value = '';
+      await refresh();
+    } finally {
+      save.disabled = false;
+    }
+  }, true);
+  const list = el('div');
+  async function refresh() {
+    list.replaceChildren(el('p', 'pending', 'Loading your saved datasets…'));
+    const items = await window.SpaceMindBackend.listScienceDatasets();
+    list.replaceChildren();
+    if (!items.length) list.append(el('p', 'muted', 'No saved datasets yet.'));
+    for (const item of items) {
+      const card = el('article', 'resource-card');
+      card.append(
+        el('h4', null, item.file_name),
+        el('p', 'science-note', item.format.toUpperCase() + ' · ' + item.size_bytes.toLocaleString() + ' bytes · ' + new Date(item.created_at).toLocaleString()),
+        el('p', 'science-note', 'SHA-256: ' + item.sha256),
+      );
+      card.append(
+        button('Download', async () => {
+          const result = await window.SpaceMindBackend.downloadScienceDataset(item.id);
+          const url = URL.createObjectURL(result.file);
+          const a = el('a');
+          a.href = url; a.download = result.fileName; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }),
+        button('Delete', async () => {
+          if (!confirm('Permanently delete ' + item.file_name + ' from your private library?')) return;
+          await window.SpaceMindBackend.deleteScienceDataset(item.id);
+          await refresh();
+        }),
+      );
+      list.append(card);
+    }
+  }
+  panel.append(file, save, status, button('Refresh library', refresh), list);
+  host.append(panel);
+  refresh().catch(e => { status.textContent = e.message; });
+}
+
 export function mountTool(host, input, { live = false, saved = true } = {}) {
   let tool;
   try {
@@ -488,7 +550,7 @@ function openLab(initialKind) {
     open.textContent = ['asteroids', 'weather', 'space-weather'].includes(select.value)
       ? 'Fetch NASA / NOAA data'
       : 'Open tool';
-    if (['orbit', 'python'].includes(select.value)) return;
+    if (['orbit', 'python', 'dataset'].includes(select.value)) return;
     for (const [key, value] of Object.entries(values)) {
       const label = el('label', null, labels[key] || key);
       let input;
