@@ -104,7 +104,6 @@ function applyPreferences(prefs) {
 }
 async function enterWorkspace(user) {
   state.user = user;
-  $('auth').hidden = true;
   $('workspace').hidden = false;
   $('loading').hidden = true;
   $('profileName').textContent = user.name;
@@ -1011,7 +1010,6 @@ document.addEventListener('keydown', (e) => {
     );
     console.error('SpaceMind startup failed:', error);
   }
-  showRecovery();
 })();
 
 $('scienceBtn').onclick = () => window.SpaceMindScience?.open();
