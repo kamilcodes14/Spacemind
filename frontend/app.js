@@ -1031,7 +1031,7 @@ $('signOut').onclick = async () => {
   if (state.busy) return toast('Please wait for the current answer.');
   try {
     await post('/auth/logout');
-    showAuth();
+    location.reload();
   } catch (e) {
     toast(e.message);
   }
@@ -1057,7 +1057,7 @@ $('deleteAll').onclick = async () => {
   if (
     !(await askAction({
       title: 'Delete all conversations?',
-      description: 'This permanently deletes every chat in your account.',
+      description: 'This permanently deletes every chat in this browser session.',
       confirm: 'Delete all chats',
       danger: true,
     }))
