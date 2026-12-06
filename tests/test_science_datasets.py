@@ -43,15 +43,15 @@ class DatasetInspectionTests(unittest.TestCase):
 
 
     def test_row_column_cell_and_preview_limits(self):
-        too_many_rows = b"x\\n" + b"1\\n" * 100_001
+        too_many_rows = b"x\n" + b"1\n" * 100_001
         with self.assertRaises(DatasetError):
             inspect_dataset("rows.csv", too_many_rows)
-        too_many_columns = (",".join(f"c{i}" for i in range(257)) + "\\n").encode() + (",".join("1" for _ in range(257)) + "\\n").encode()
+        too_many_columns = (",".join(f"c{i}" for i in range(257)) + "\n").encode() + (",".join("1" for _ in range(257)) + "\n").encode()
         with self.assertRaises(DatasetError):
             inspect_dataset("columns.csv", too_many_columns)
         with self.assertRaises(DatasetError):
-            inspect_dataset("cell.csv", ("x\\n" + "a" * 100_001 + "\\n").encode())
-        preview = inspect_dataset("preview.csv", ("x\\n" + "".join(f"{i}\\n" for i in range(25))).encode())
+            inspect_dataset("cell.csv", ("x\n" + "a" * 100_001 + "\n").encode())
+        preview = inspect_dataset("preview.csv", ("x\n" + "".join(f"{i}\n" for i in range(25))).encode())
         self.assertEqual(preview["dataset"]["preview_row_count"], 20)
         self.assertTrue(preview["dataset"]["truncated"])
 
