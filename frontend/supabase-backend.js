@@ -127,12 +127,6 @@ async function request(path, options = {}) {
       return profile();
     }
   }
-  if (method === 'DELETE') {
-      await invoke('account', { password: body.password });
-      await client.auth.signOut({ scope: 'local' });
-      return { ok: true };
-    }
-  }
   const u = await user();
   if (path === '/chats') {
     if (method === 'GET')
