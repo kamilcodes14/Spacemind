@@ -127,16 +127,7 @@ async function request(path, options = {}) {
       return profile();
     }
   }
-  const u = await user();
-      checked(
-        await client
-          .from('profiles')
-          .update({ name: body.name, settings: body.settings })
-          .eq('id', u.id),
-      );
-      return profile();
-    }
-    if (method === 'DELETE') {
+  if (method === 'DELETE') {
       await invoke('account', { password: body.password });
       await client.auth.signOut({ scope: 'local' });
       return { ok: true };
