@@ -252,6 +252,9 @@ export async function mountProjects(host, { readPaper, openChat }) {
           )
         )
           return;
+        const storedExperiments = await window.SpaceMindBackend.listScienceExperiments(id);
+        for (const experiment of storedExperiments)
+          await window.SpaceMindBackend.deleteScienceExperiment(experiment.id);
         await request('/projects/' + id, null, 'DELETE');
         await mountProjects(host, { readPaper, openChat });
       }),
