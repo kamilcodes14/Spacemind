@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {createClient} from '@supabase/supabase-js';
 import {RUBRIC_VERSION,digest,reviewTemplate,summarize,representativeSample} from './eval-review.mjs';
 import {restoreReport,upsertResult,completedCaseIds,isComplete} from './evaluation-state.mjs';
+import {encryptCheckpoint,decryptCheckpoint} from './evaluation-checkpoint.mjs';
 
 const required=['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY','EVAL_EMAIL','EVAL_PASSWORD','EVAL_BACKEND_REVISION'];
 if(required.some(k=>!process.env[k]))throw Error('Deployed evaluation requires Supabase URL/public key, a dedicated confirmed test account and an observed backend revision. No evaluation ran.');
@@ -21,7 +22,7 @@ const expected={
 };
 const checkpointPath=process.env.EVAL_CHECKPOINT_PATH||'evals/checkpoint/latest-report.json';
 let previous=null;
-try{previous=JSON.parse(await readFile(checkpointPath,'utf8'));}
+try{previous=decryptCheckpoint(await readFile(checkpointPath,'utf8'),process.env.EVAL_PASSWORD);}
 catch(error){if(error.code!=='ENOENT')throw error;}
 const restored=restoreReport(previous,expected,cases);
 const report=restored.report;
@@ -41,7 +42,7 @@ const checkpoint=async()=>{
   report.status=report.capture_complete?'awaiting_independent_review':'capturing';
   const serialized=JSON.stringify(report,null,2);
   await mkdir('evals/checkpoint',{recursive:true});
-  await writeFile(checkpointPath,serialized);
+  await writeFile(checkpointPath,encryptCheckpoint(report,process.env.EVAL_PASSWORD));
   for(const file of ['evals/latest-report.json',`evals/reports/${stamp}.json`])
     await writeFile(file,serialized);
 };
