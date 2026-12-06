@@ -33,7 +33,7 @@ The Python scientific domain package now includes a bounded, non-executing datas
 
 This is an initial backend-neutral foundation, not yet a connected upload UI, persistent dataset library, server-side analysis service or full scientific validation system. Inferred numeric columns do not establish units, calibration, uncertainty or scientific meaning. See [Python science platform architecture](docs/architecture/PYTHON_SCIENCE_PLATFORM.md) and [dataset inspection contract](docs/architecture/FEATURE_3_DATASET_CONTRACT.md).
 
-Run its tests with `python -m unittest tests.test_science_datasets -v`.
+Run its tests with `python -m unittest discover -s tests -p 'test_science_datasets.py' -v`.
 
 ## Python astronomy research and Mission Lab
 
