@@ -74,6 +74,17 @@ const ready = (async () => {
       if (error) throw error;
       if (!data?.session) throw { code: 'session_missing' };
     }
+    // Public visitors receive a private anonymous session automatically.
+    // Supabase persists it in this browser; no email, password, or OAuth is needed.
+    const { data: sessionData, error: sessionError } = await client.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!sessionData?.session) {
+      const { data: guestData, error: guestError } = await client.auth.signInAnonymously({
+        options: { data: { name: 'Researcher' } },
+      });
+      if (guestError) throw guestError;
+      if (!guestData?.session) throw new Error('Anonymous research session was not created.');
+    }
   } catch (error) {
     window.SpaceMindAuthError = callbackMessage(error);
   } finally {
