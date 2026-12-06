@@ -109,10 +109,20 @@ The original Python/Chroma ingestion and local Ollama/Groq research workflow is 
 
 ## Research-quality evaluation status
 
-**No completed 50-question deployed baseline or before/after quality score is available.**
-The 24 October 2026 attempt stopped at the dedicated-account credential preflight before
-making research requests. Offline tests and historical synthetic Mission Lab acceptance
-must not be described as measured model accuracy or observational validation.
+**The 50-question deployed evaluation is still incomplete; no quality score is available.**
+The 30 November 2026 GitHub Actions attempt captured 8 of 50 real Auto-mode answers, then
+was cancelled during its quota wait. All eight requests succeeded and were persisted, but
+none has an independent human review. Their latency figures are descriptive only, not a
+quality score or baseline. The older capture used research Edge Function v15; the currently
+observed deployment is v35, so those eight answers must not be mixed into a new v35 baseline.
+
+A resumable evaluator is being prepared on the
+[test/resumable-50-question-evaluation branch](https://github.com/kamilcodes14/Spacemind/tree/test/resumable-50-question-evaluation).
+It processes one real question per hourly run, checkpoints captured responses in GitHub
+Actions artifacts, and resumes only when the dataset, rubric and deployed backend revision
+match. It starts a fresh baseline for v35 rather than importing v15 responses. A full
+capture still requires all 50 successful answers, followed by independent review of every
+answer across the six rubric dimensions and sentence-level citation evidence.
 
 The evaluation now uses 50 reference-answer cases with six explicit review dimensions,
 including false-premise and future-date cases. Keyword matches no longer award passes.
