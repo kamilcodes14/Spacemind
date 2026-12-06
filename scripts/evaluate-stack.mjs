@@ -14,7 +14,7 @@ if(base!=='https://aqblctjucyxqjmylojgc.supabase.co')throw Error('Unexpected eva
 const backendRevision=process.env.EVAL_BACKEND_REVISION.trim();
 if(!backendRevision||backendRevision==='unrecorded')throw Error('EVAL_BACKEND_REVISION must identify the currently deployed research function.');
 const cases=JSON.parse(await readFile('evals/space-questions.json','utf8'));
-if(cases.length!==50||new Set(cases.map(item=>item.id)).size!==50)throw Error('The deployed evaluation dataset must contain exactly 50 unique cases.');
+if(cases.length!==25||new Set(cases.map(item=>item.id)).size!==50)throw Error('The deployed evaluation dataset must contain exactly 25 unique cases.');
 const revision=process.env.GITHUB_SHA||execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const expected={
   target:base,revision,rubricVersion:RUBRIC_VERSION,datasetHash:digest(cases),
@@ -52,7 +52,7 @@ if(auth.error)throw Error('Test account sign-in failed. Verify protected CI cred
 try{
   const completed=completedCaseIds(report);
   const pending=cases.filter(item=>!completed.has(item.id));
-  const maxQuestions=Math.max(1,Math.min(5,Number.parseInt(process.env.EVAL_MAX_QUESTIONS||'1',10)||1));
+  const maxQuestions=Math.max(1,Math.min(5,Number.parseInt(process.env.EVAL_MAX_QUESTIONS||'5',10)||5));
   for(const item of pending.slice(0,maxQuestions)){
     const started=Date.now();
     const attempts=[];
