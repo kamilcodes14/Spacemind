@@ -98,9 +98,26 @@ def build_gap_report(
         contradictions = candidate.get("contradictory_evidence", [])
         if not isinstance(contradictions, list):
             raise ResearchGapValidationError("contradictory_evidence must be an array.")
+        checked_contradictions = []
         for ref in contradictions:
-            if not isinstance(ref, dict) or ref.get("paper_id") not in paper_by_id:
+            if not isinstance(ref, dict):
+                raise ResearchGapValidationError("Contradictory evidence references must be objects.")
+            paper_id = ref.get("paper_id")
+            page_number = ref.get("page_number")
+            quote = ref.get("quote")
+            if paper_id not in paper_by_id:
                 raise ResearchGapValidationError("Contradictory evidence references an unknown paper.")
+            if not isinstance(page_number, int) or not isinstance(quote, str) or len(quote.strip()) < 8:
+                raise ResearchGapValidationError("Contradictory evidence must include a page number and supporting quote.")
+            valid_evidence = paper_by_id[paper_id]["evidence"]
+            if not any(
+                item.get("page_number") == page_number
+                and isinstance(item.get("quote"), str)
+                and item["quote"].casefold() == quote.casefold()
+                for item in valid_evidence
+            ):
+                raise ResearchGapValidationError("Contradictory evidence must exactly match a stored paper evidence span.")
+            checked_contradictions.append({"paper_id": paper_id, "page_number": page_number, "quote": quote})
         questions = candidate.get("suggested_questions", [])
         if not isinstance(questions, list) or len(questions) > 20 or any(not isinstance(q, str) for q in questions):
             raise ResearchGapValidationError("suggested_questions must be an array of at most 20 strings.")
@@ -109,7 +126,7 @@ def build_gap_report(
             "type": gap_type,
             "evidence_strength": strength,
             "evidence": checked,
-            "contradictory_evidence": contradictions,
+            "contradictory_evidence": checked_contradictions,
             "suggested_questions": questions,
             "status": "candidate_not_confirmed_novelty",
         })
