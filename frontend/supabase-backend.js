@@ -602,7 +602,7 @@ async function request(path, options = {}) {
       allRows('chats', (q) => q.eq('user_id', u.id).order('id')),
       allRows('messages', (q) => q.order('id')),
     ]);
-    const [papers, collections, notes, topics, projects, project_items] =
+    const [papers, collections, notes, topics, projects, project_items, science_datasets, science_experiments] =
       await Promise.all(
         [
           'saved_papers',
@@ -611,6 +611,8 @@ async function request(path, options = {}) {
           'research_topics',
           'research_projects',
           'research_project_items',
+          'science_datasets',
+          'science_experiments',
         ].map((t) => allRows(t, (q) => q.eq('user_id', u.id))),
       );
     return {
@@ -621,6 +623,8 @@ async function request(path, options = {}) {
       topics,
       projects,
       project_items,
+      science_datasets,
+      science_experiments,
       chats: chats.map((c) => ({
         ...c,
         messages: messages.filter((m) => m.chat_id === c.id),
