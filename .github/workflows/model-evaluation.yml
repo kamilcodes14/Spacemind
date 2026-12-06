@@ -74,7 +74,7 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
           EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
           EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
-          EVAL_BACKEND_REVISION: ${{ vars.EVAL_BACKEND_REVISION }}
+          EVAL_BACKEND_REVISION: research v35; ezbr_sha256=320f841117f73846324c8d8a36dc8a40935f375c10d9438736c16eb3ac7e4268
           EVAL_MAX_QUESTIONS: "1"
           EVAL_CHECKPOINT_PATH: evals/checkpoint/latest-report.json
 
