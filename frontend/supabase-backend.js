@@ -109,116 +109,25 @@ async function invoke(name, body, method = 'POST') {
   }
   return data;
 }
-async function reauthenticate(password) {
-  const u = await user();
-  checked(await client.auth.signInWithPassword({ email: u.email, password }));
-  return u;
-}
+
 async function request(path, options = {}) {
   await ready;
   const method = options.method || 'GET',
     body = options.body ? JSON.parse(options.body) : {};
-  if (path === '/auth/oauth') {
-    if (body.provider !== 'google') fail('Unsupported sign-in provider.');
-    const name = 'Google';
-    let settings;
-    try {
-      const response = await fetch(__SUPABASE_URL__ + '/auth/v1/settings', {
-        headers: { apikey: __SUPABASE_KEY__ },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) throw new Error();
-      settings = await response.json();
-    } catch {
-      fail(
-        'Unable to check sign-in availability. Please check your connection and try again.',
-      );
-    }
-    if (!settings.external?.[body.provider])
-      fail(name + ' sign-in is not available yet. Please use email for now.');
-    try {
-      const key = 'spacemind-auth-storage-check';
-      localStorage.setItem(key, '1');
-      if (localStorage.getItem(key) !== '1') throw new Error();
-      localStorage.removeItem(key);
-    } catch {
-      fail(
-        'Your browser is blocking sign-in storage. Allow website data for SpaceMind, then try again. [AUTH: storage_unavailable]',
-      );
-    }
-    checked(
-      await client.auth.signInWithOAuth({
-        provider: body.provider,
-        options: {
-          redirectTo: location.origin + '/',
-          queryParams: { prompt: 'select_account' },
-        },
-      }),
-    );
-    return { redirecting: true };
-  }
-  if (path === '/auth/resend') {
-    checked(
-      await client.auth.resend({
-        type: 'signup',
-        email: body.email,
-        options: { emailRedirectTo: location.origin + '/' },
-      }),
-    );
-    return { ok: true };
-  }
-  if (path === '/auth/signup') {
-    const data = checked(
-      await client.auth.signUp({
-        email: body.email,
-        password: body.password,
-        options: {
-          data: { name: body.name },
-          emailRedirectTo: location.origin + '/',
-        },
-      }),
-    );
-    return data.session ? profile() : { requires_confirmation: true };
-  }
-  if (path === '/auth/login') {
-    checked(
-      await client.auth.signInWithPassword({
-        email: body.email,
-        password: body.password,
-      }),
-    );
-    return profile();
-  }
-  if (path === '/auth/logout') {
-    checked(await client.auth.signOut({ scope: 'local' }));
-    return { ok: true };
-  }
-  if (path === '/auth/reset') {
-    checked(
-      await client.auth.resetPasswordForEmail(body.email, {
-        redirectTo: location.origin + '/',
-      }),
-    );
-    return { ok: true };
-  }
-  if (path === '/auth/recovery') {
-    checked(await client.auth.updateUser({ password: body.new_password }));
-    return { ok: true };
-  }
-  if (path === '/auth/password') {
-    await reauthenticate(body.current_password);
-    checked(await client.auth.updateUser({ password: body.new_password }));
-    checked(await client.auth.signOut({ scope: 'others' }));
-    return { ok: true };
-  }
   if (path === '/auth/me') {
-    if (method === 'GET') {
-      const session = checked(await client.auth.getSession())?.session;
-      if (!session) fail('Please sign in to continue.', 401);
-      return profile();
-    }
+    if (method === 'GET') return profile();
     if (method === 'PATCH') {
       const u = await user();
+      checked(
+        await client
+          .from('profiles')
+          .update({ name: body.name, settings: body.settings })
+          .eq('id', u.id),
+      );
+      return profile();
+    }
+  }
+  const u = await user();
       checked(
         await client
           .from('profiles')
