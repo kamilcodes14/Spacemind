@@ -73,7 +73,7 @@ async function api(path, options = {}) {
 }
 const post = (path, body = {}) =>
   api(path, { method: 'POST', body: JSON.stringify(body) });
-function showAuth(message = 'Please sign in to continue.') {
+function showAuth(message = 'SpaceMind could not start its anonymous research session.') {
   researchController?.abort();
   window.SpaceMindPapers?.reset();
   state.execution = null;
@@ -81,18 +81,13 @@ function showAuth(message = 'Please sign in to continue.') {
   state.chat = null;
   state.chats = [];
   state.prefs = null;
+  $('auth').hidden = true;
   $('workspace').hidden = true;
-  $('loading').hidden = true;
-  $('auth').hidden = false;
-  $('messages').replaceChildren();
-  $('chatList').replaceChildren();
-  $('question').value = '';
-  $('searchChats').value = '';
-  $('authPassword').value = '';
-  $('authError').textContent = message;
-  $('authNotice').textContent = '';
-  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  $('loading').hidden = false;
+  $('loadingMessage').textContent = message;
+  $('retryStartup').hidden = false;
 }
+$('retryStartup').onclick = () => location.reload();
 function authMode(signup) {
   state.signup = signup;
   $('nameField').hidden = !signup;
@@ -914,7 +909,7 @@ document
 $('settingsBtn').onclick = () => {
   const s = state.user.settings;
   $('settingName').value = state.user.name;
-  $('settingEmail').value = state.user.email;
+  $('settingEmail').value = state.user.email || 'Anonymous session';
   $('settingScene').value = s.scene;
   $('settingMotion').checked = s.motion;
   $('settingSpeed').value = s.speed;
@@ -1219,9 +1214,9 @@ $('recoveryForm').onsubmit = async (e) => {
     await enterWorkspace(await api('/auth/me'));
   } catch (error) {
     showAuth(
-      error?.status === 401
-        ? 'Please sign in to continue.'
-        : 'SpaceMind could not restore your session. Please sign in again.',
+      error?.message?.includes('Anonymous')
+        ? 'Anonymous access is not enabled for this SpaceMind project yet. Enable it in Supabase Authentication settings, then retry.'
+        : 'SpaceMind could not connect to its research session. Check your connection and retry.',
     );
     console.error('SpaceMind startup failed:', error);
   }
