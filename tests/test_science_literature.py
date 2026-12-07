@@ -25,7 +25,7 @@ class LiteratureTests(unittest.TestCase):
         with self.assertRaises(LiteratureSearchError):
             search_literature("stars", limit=100)
 
-    @patch("science.literature._request")
+    @patch("src.science.literature._request")
     def test_arxiv_atom_normalization(self, request):
         request.return_value = b"""<?xml version='1.0'?><feed xmlns='http://www.w3.org/2005/Atom'><entry><id>https://arxiv.org/abs/1234.5678</id><title> Test paper </title><summary>Abstract here</summary><published>2025-01-01T00:00:00Z</published><author><name>A. Author</name></author></entry></feed>"""
         result = search_arxiv("exoplanet")
@@ -33,12 +33,12 @@ class LiteratureTests(unittest.TestCase):
         self.assertEqual(result[0]["year"], 2025)
         self.assertEqual(result[0]["authors"], ["A. Author"])
 
-    @patch("science.literature._request")
+    @patch("src.science.literature._request")
     def test_semantic_scholar_normalization(self, request):
         request.return_value = json.dumps({"data":[{"paperId":"p1","title":"Paper","year":2024,"authors":[{"name":"A"}],"externalIds":{"DOI":"10.1/x"},"openAccessPdf":{"url":"https://example.org/p.pdf"}}]}).encode()
         self.assertEqual(search_semantic_scholar("topic")[0]["doi"], "10.1/x")
 
-    @patch("science.literature._request")
+    @patch("src.science.literature._request")
     def test_ads_requires_token_and_normalizes(self, request):
         with self.assertRaises(LiteratureSearchError):
             search_nasa_ads("topic")
