@@ -73,7 +73,7 @@ async function api(path, options = {}) {
 }
 const post = (path, body = {}) =>
   api(path, { method: 'POST', body: JSON.stringify(body) });
-function showAuth(message = 'Please sign in to continue.') {
+function showAuth(message = 'SpaceMind could not start its anonymous research session.') {
   researchController?.abort();
   window.SpaceMindPapers?.reset();
   state.execution = null;
@@ -82,126 +82,13 @@ function showAuth(message = 'Please sign in to continue.') {
   state.chats = [];
   state.prefs = null;
   $('workspace').hidden = true;
-  $('loading').hidden = true;
-  $('auth').hidden = false;
-  $('messages').replaceChildren();
-  $('chatList').replaceChildren();
-  $('question').value = '';
-  $('searchChats').value = '';
-  $('authPassword').value = '';
-  $('authError').textContent = message;
-  $('authNotice').textContent = '';
-  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  $('loading').hidden = false;
+  $('loadingMessage').textContent = message;
+  $('retryStartup').hidden = false;
 }
-function authMode(signup) {
-  state.signup = signup;
-  $('nameField').hidden = !signup;
-  $('authName').required = signup;
-  $('authTitle').textContent = signup
-    ? 'Make room for curiosity.'
-    : 'Welcome back.';
-  $('authSubtitle').textContent = signup
-    ? 'Your research starts here.'
-    : 'A little curiosity goes a long way.';
-  $('authSubmit').textContent = signup ? 'Create account' : 'Sign in';
-  $('loginTab').classList.toggle('selected', !signup);
-  $('signupTab').classList.toggle('selected', signup);
-  $('authPassword').autocomplete = signup ? 'new-password' : 'current-password';
-  $('authPassword').minLength = signup ? 10 : 1;
-  $('authPassword').placeholder = signup
-    ? 'At least 10 characters'
-    : 'Your password';
-  $('authError').textContent = '';
-  $('authNotice').textContent = '';
-}
-$('loginTab').onclick = () => authMode(false);
-$('signupTab').onclick = () => authMode(true);
-$('showPassword').onclick = () => {
-  const hidden = $('authPassword').type === 'password';
-  $('authPassword').type = hidden ? 'text' : 'password';
-  $('showPassword').textContent = hidden ? 'Hide' : 'Show';
-  $('showPassword').setAttribute(
-    'aria-label',
-    hidden ? 'Hide password' : 'Show password',
-  );
-};
-function authBusy(busy) {
-  for (const id of [
-    'authSubmit',
-    'googleSignIn',
-    'loginTab',
-    'signupTab',
-    'forgotPassword',
-    'resendConfirmation',
-  ])
-    $(id).disabled = busy;
-}
-$('authForm').onsubmit = async (event) => {
-  event.preventDefault();
-  authBusy(true);
-  $('authError').textContent = '';
-  $('authNotice').textContent = '';
-  try {
-    const user = await post(state.signup ? '/auth/signup' : '/auth/login', {
-      name: $('authName').value.trim(),
-      email: $('authEmail').value.trim(),
-      password: $('authPassword').value,
-    });
-    $('authPassword').value = '';
-    if (user.requires_confirmation) {
-      authMode(false);
-      $('authNotice').textContent =
-        'Check your email to confirm your account, then sign in. Check spam too, and open the link in this browser.';
-    } else await enterWorkspace(user);
-  } catch (error) {
-    $('authError').textContent = error.message;
-  } finally {
-    authBusy(false);
-  }
-};
+$('retryStartup').onclick = () => location.reload();
 const hostedAuth = window.SpaceMindBackend?.provider === 'supabase';
-$('auth').hidden = true;
-$('signOut').hidden = true;
-$('changePassword').hidden = true;
-$('deleteAccount').hidden = true;
-$('settingEmail').closest('label').hidden = true;
-$('settingEmail').parentElement.nextElementSibling.hidden = true;
-$('socialAuth').hidden = !hostedAuth;
-$('resendConfirmation').hidden = true;
-$('forgotPassword').hidden = true;
-$('googleSignIn').onclick = async () => {
-  authBusy(true);
-  $('authError').textContent = '';
-  $('authNotice').textContent = 'Opening Google sign-in…';
-  try {
-    await post('/auth/oauth', { provider: 'google' });
-  } catch (error) {
-    $('authNotice').textContent = '';
-    $('authError').textContent = error.message;
-    authBusy(false);
-  }
-};
-window.addEventListener('pageshow', () => {
-  authBusy(false);
-  if ($('authNotice').textContent.startsWith('Opening '))
-    $('authNotice').textContent = '';
-});
-$('resendConfirmation').onclick = async () => {
-  if (!$('authEmail').reportValidity()) return;
-  authBusy(true);
-  $('authError').textContent = '';
-  $('authNotice').textContent = '';
-  try {
-    await post('/auth/resend', { email: $('authEmail').value.trim() });
-    $('authNotice').textContent =
-      'If confirmation is needed, a fresh link is on its way. Check your inbox and spam folder, and open it in this browser.';
-  } catch (error) {
-    $('authError').textContent = error.message;
-  } finally {
-    authBusy(false);
-  }
-};
-authMode(false);
+
 function applyPreferences(prefs) {
   state.prefs = { ...prefs };
   window.SpaceUniverse?.configure(prefs);
@@ -217,7 +104,6 @@ function applyPreferences(prefs) {
 }
 async function enterWorkspace(user) {
   state.user = user;
-  $('auth').hidden = true;
   $('workspace').hidden = false;
   $('loading').hidden = true;
   $('profileName').textContent = user.name;
@@ -915,7 +801,7 @@ document
 $('settingsBtn').onclick = () => {
   const s = state.user.settings;
   $('settingName').value = state.user.name;
-  $('settingEmail').value = state.user.email;
+  $('settingEmail').value = state.user.email || 'Anonymous session';
   $('settingScene').value = s.scene;
   $('settingMotion').checked = s.motion;
   $('settingSpeed').value = s.speed;
@@ -997,51 +883,6 @@ $('saveSettings').onclick = async () => {
     $('saveSettings').disabled = false;
   }
 };
-$('motionToggle').onclick = async () => {
-  if (!state.user) return;
-  const prefs = { ...state.user.settings, motion: !state.user.settings.motion };
-  if (prefs.motion && !(prefs.speed > 0)) prefs.speed = 0.5;
-  try {
-    state.user = await api('/auth/me', {
-      method: 'PATCH',
-      body: JSON.stringify({ name: state.user.name, settings: prefs }),
-    });
-    applyPreferences(prefs);
-  } catch (e) {
-    toast(e.message);
-  }
-};
-$('changePassword').onclick = async () => {
-  if ($('newPassword').value.length < 10) {
-    $('settingsStatus').textContent =
-      'Use at least 10 characters for your new password.';
-    return;
-  }
-  $('changePassword').disabled = true;
-  try {
-    await post('/auth/password', {
-      current_password: $('currentPassword').value,
-      new_password: $('newPassword').value,
-    });
-    $('currentPassword').value = '';
-    $('newPassword').value = '';
-    $('settingsStatus').textContent =
-      'Password updated. Other sessions signed out.';
-  } catch (e) {
-    $('settingsStatus').textContent = e.message;
-  } finally {
-    $('changePassword').disabled = false;
-  }
-};
-$('signOut').onclick = async () => {
-  if (state.busy) return toast('Please wait for the current answer.');
-  try {
-    await post('/auth/logout');
-    showAuth();
-  } catch (e) {
-    toast(e.message);
-  }
-};
 $('exportData').onclick = async () => {
   try {
     const data = await api('/export');
@@ -1058,12 +899,26 @@ $('exportData').onclick = async () => {
     toast(e.message);
   }
 };
+$('motionToggle').onclick = async () => {
+  if (!state.user) return;
+  const prefs = { ...state.user.settings, motion: !state.user.settings.motion };
+  if (prefs.motion && !(prefs.speed > 0)) prefs.speed = 0.5;
+  try {
+    state.user = await api('/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ name: state.user.name, settings: prefs }),
+    });
+    applyPreferences(prefs);
+  } catch (e) {
+    toast(e.message);
+  }
+};
 $('deleteAll').onclick = async () => {
   if (state.busy) return toast('Please wait for the current answer.');
   if (
     !(await askAction({
       title: 'Delete all conversations?',
-      description: 'This permanently deletes every chat in your account.',
+      description: 'This permanently deletes every chat in this browser session.',
       confirm: 'Delete all chats',
       danger: true,
     }))
@@ -1078,29 +933,7 @@ $('deleteAll').onclick = async () => {
     toast(e.message);
   }
 };
-$('deleteAccount').onclick = async () => {
-  if (state.busy) return toast('Please wait for the current answer.');
-  const password = await askAction({
-    title: 'Delete your account?',
-    description:
-      'Your account and all conversations will be permanently removed.',
-    label: 'Confirm your password',
-    password: true,
-    confirm: 'Delete account',
-    danger: true,
-  });
-  if (!password) return;
-  try {
-    await api('/auth/me', {
-      method: 'DELETE',
-      body: JSON.stringify({ password }),
-    });
-    showAuth();
-    toast('Account deleted.');
-  } catch (e) {
-    toast(e.message);
-  }
-};
+
 async function resources(kind) {
   const dialog = $('resourceDialog');
   $('resourceTitle').textContent =
@@ -1165,68 +998,18 @@ $('pathsBtn').onclick = () => resources('paths');
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') sidebar(false);
 });
-$('forgotPassword').hidden = !window.SpaceMindBackend;
-$('forgotPassword').onclick = async () => {
-  const email = $('authEmail').value.trim();
-  if (!email) {
-    $('authError').textContent = 'Enter your email address first.';
-    return;
-  }
-  if (!$('authEmail').reportValidity()) return;
-  authBusy(true);
-  $('authError').textContent = '';
-  $('authNotice').textContent = '';
-  try {
-    await post('/auth/reset', { email });
-    $('authNotice').textContent =
-      'If that account exists, a password-reset email is on its way. Open it in this browser.';
-  } catch (e) {
-    $('authError').textContent = e.message;
-  } finally {
-    authBusy(false);
-  }
-};
-function showRecovery() {
-  // SpaceMind no longer exposes its broken in-app password-recovery flow.
-  window.SpaceMindRecoveryPending = false;
-}
-window.addEventListener('spacemind-recovery', showRecovery);
-window.addEventListener('spacemind-signed-out', () => {
-  if (state.user) showAuth();
-});
-$('recoveryForm').onsubmit = async (e) => {
-  e.preventDefault();
-  const value = $('recoveryPassword').value;
-  if (value !== $('recoveryConfirm').value) {
-    $('recoveryError').textContent = 'Passwords do not match.';
-    return;
-  }
-  $('recoverySave').disabled = true;
-  try {
-    await post('/auth/recovery', { new_password: value });
-    window.SpaceMindRecoveryPending = false;
-    $('recoveryDialog').close();
-    $('recoveryForm').reset();
-    toast('Your password has been updated.');
-    await enterWorkspace(await api('/auth/me'));
-  } catch (err) {
-    $('recoveryError').textContent = err.message;
-  } finally {
-    $('recoverySave').disabled = false;
-  }
-};
+
 (async () => {
   try {
     await enterWorkspace(await api('/auth/me'));
   } catch (error) {
     showAuth(
-      error?.status === 401
-        ? 'Please sign in to continue.'
-        : 'SpaceMind could not restore your session. Please sign in again.',
+      error?.message?.includes('Anonymous')
+        ? 'Anonymous access is not enabled for this SpaceMind project yet. Enable it in Supabase Authentication settings, then retry.'
+        : 'SpaceMind could not connect to its research session. Check your connection and retry.',
     );
     console.error('SpaceMind startup failed:', error);
   }
-  showRecovery();
 })();
 
 $('scienceBtn').onclick = () => window.SpaceMindScience?.open();
