@@ -614,7 +614,7 @@ function openLab(initialKind) {
     }
     output.replaceChildren();
     try {
-      mountTool(output, validateTool({ kind: select.value, params: values }), {
+      mountTool(output, select.value === 'dataset' ? { kind: 'dataset', params: {} } : validateTool({ kind: select.value, params: values }), {
         saved: false,
         live: ['asteroids', 'weather', 'space-weather'].includes(select.value),
       });
