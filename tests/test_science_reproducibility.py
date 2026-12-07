@@ -1,6 +1,6 @@
 import unittest
 
-from science.reproducibility import (
+from src.science.reproducibility import (
     ExperimentError, compare_experiment_results, run_experiment, validate_manifest,
 )
 
