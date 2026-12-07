@@ -32,6 +32,7 @@ const titles = {
   'mast-products': 'Observation products',
   dataset: 'Scientific dataset library',
   'research-studio': 'Literature & research-gap studio',
+  'experiment-studio': 'Reproducible experiment runner',
 };
 const defaults = {
   ...advancedDefaults,
@@ -282,6 +283,74 @@ async function fetchData(host, tool, trigger) {
   }
 }
 
+function mountExperimentStudio(host) {
+  const panel=el('section','science-card');
+  panel.append(el('p','science-note','Run deterministic, allow-listed calculations and save the complete manifest, inputs, outputs and checksum-backed artifact to a research project. This runner does not execute uploaded code or notebooks.'));
+  const projects=el('select'); projects.setAttribute('aria-label','Research project');
+  const operation=el('select'); operation.setAttribute('aria-label','Experiment operation');
+  [['descriptive_statistics','Descriptive statistics'],['pearson_correlation','Pearson correlation'],['ordinary_least_squares','Ordinary least squares']].forEach(([v,t])=>{const o=el('option',null,t);o.value=v;operation.append(o);});
+  const x=el('input');x.placeholder='X values, comma separated';x.setAttribute('aria-label','X numeric values');
+  const y=el('input');y.placeholder='Y values, comma separated';y.setAttribute('aria-label','Y numeric values');
+  const name=el('input');name.value='Untitled experiment';name.maxLength=200;name.setAttribute('aria-label','Experiment name');
+  const run=button('Run experiment',execute,true),status=el('p','science-status','Loading research projects…'),output=el('pre','science-json');
+  panel.append(name,projects,operation,x,y,run,status,output);
+  host.append(panel);
+  let current=null;
+  function values(input) {
+    const a=input.value.split(',').map(v=>Number(v.trim()));
+    if(!a.length||a.some(v=>!Number.isFinite(v))) throw new Error('Enter finite numeric values separated by commas.');
+    return a;
+  }
+  function stats(a) {
+    const sorted=[...a].sort((m,n)=>m-n),mean=a.reduce((s,v)=>s+v,0)/a.length;
+    const variance=a.reduce((s,v)=>s+(v-mean)**2,0)/a.length;
+    return {count:a.length,mean,median:sorted.length%2?sorted[(sorted.length-1)/2]:(sorted[sorted.length/2-1]+sorted[sorted.length/2])/2,minimum:sorted[0],maximum:sorted.at(-1),population_stddev:Math.sqrt(variance)};
+  }
+  function execute() {
+    try {
+      const xs=values(x),op=operation.value;
+      let inputs={x:xs},result;
+      if(op==='descriptive_statistics') result=stats(xs);
+      else {
+        const ys=values(y);
+        if(xs.length!==ys.length||xs.length<2) throw new Error('X and Y must have the same length (at least two values).');
+        inputs.y=ys;
+        const mx=xs.reduce((s,v)=>s+v,0)/xs.length,my=ys.reduce((s,v)=>s+v,0)/ys.length;
+        const xx=xs.reduce((s,v)=>s+(v-mx)**2,0),yy=ys.reduce((s,v)=>s+(v-my)**2,0),xy=xs.reduce((s,v,i)=>s+(v-mx)*(ys[i]-my),0);
+        if(op==='pearson_correlation') { if(!xx||!yy) throw new Error('Correlation is undefined for constant input.'); result={pearson_r:xy/Math.sqrt(xx*yy),sample_count:xs.length}; }
+        else { if(!xx) throw new Error('Regression requires varying X values.'); const slope=xy/xx,intercept=my-slope*mx;result={slope,intercept,r_squared:yy?Math.min(1,Math.max(0,xy*xy/(xx*yy))):1,sample_count:xs.length}; }
+      }
+      current={schema:'spacemind.experiment-manifest.v1',name:name.value.trim()||'Untitled experiment',operation:op,inputs,units:{},software:{engine:'SpaceMind deterministic browser runner',version:'1.0'},created_at:new Date().toISOString()};
+      output.textContent=JSON.stringify({manifest:current,result},null,2);
+      const save=button('Save reproducible run to project',async()=>{
+        if(!projects.value){status.textContent='Create a research project first.';return;}
+        save.disabled=true;
+        try{const saved=await window.SpaceMindBackend.saveScienceExperiment(projects.value,current,result);status.textContent='Saved experiment '+saved.id+' · SHA-256 '+saved.sha256;await refreshRuns();}
+        catch(e){status.textContent='Save failed: '+e.message;}
+        finally{save.disabled=false;}
+      });
+      const actions=el('div','science-actions');actions.append(save,button('Download manifest + result',()=>download({manifest:current,result},'spacemind-experiment.json')));panel.append(actions);
+      status.textContent='Calculation completed locally. Save it to preserve the reproducibility record.';
+    } catch(e){status.textContent=e.message;}
+  }
+  async function refreshRuns(){
+    if(!projects.value)return;
+    try{
+      const rows=await window.SpaceMindBackend.listScienceExperiments(projects.value);
+      const history=el('div');
+      history.append(el('h4',null,'Saved experiment history'));
+      rows.forEach(row=>{const item=el('p',null,row.title+' · '+new Date(row.created_at).toLocaleString());item.append(button('Download artifact',async()=>{try{const d=await window.SpaceMindBackend.downloadScienceExperiment(row.id);const url=URL.createObjectURL(d.file);const a=el('a');a.href=url;a.download=d.fileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){status.textContent=e.message;}}));history.append(item);});
+      panel.querySelector('.science-history')?.remove();history.className='science-history';panel.append(history);
+    }catch(e){status.textContent='Could not load experiment history: '+e.message;}
+  }
+  window.SpaceMindBackend.request('/projects').then(rows=>{
+    projects.replaceChildren();
+    (rows||[]).forEach(p=>{const o=el('option',null,p.name);o.value=p.id;projects.append(o);});
+    status.textContent=rows?.length?'Select a project and run an experiment.':'Create a research project in the Projects area before saving runs.';
+    refreshRuns();
+  }).catch(e=>{status.textContent='Could not load projects: '+e.message;});
+  projects.onchange=refreshRuns;
+}
 function mountResearchStudio(host) {
   const panel = el('section', 'science-card');
   panel.append(
@@ -486,6 +555,8 @@ export function mountTool(host, input, { live = false, saved = true } = {}) {
     mountDatasetLibrary(card);
   } else if (tool.kind === 'research-studio') {
     mountResearchStudio(card);
+  } else if (tool.kind === 'experiment-studio') {
+    mountExperimentStudio(card);
   } else if (tool.kind === 'lagrange')
     disposers.push(mountLagrange(card, tool.params.system));
   else if (
@@ -706,7 +777,7 @@ function openLab(initialKind) {
     }
     output.replaceChildren();
     try {
-      mountTool(output, ['dataset', 'research-studio'].includes(select.value) ? { kind: select.value, params: {} } : validateTool({ kind: select.value, params: values }), {
+      mountTool(output, ['dataset', 'research-studio', 'experiment-studio'].includes(select.value) ? { kind: select.value, params: {} } : validateTool({ kind: select.value, params: values }), {
         saved: false,
         live: ['asteroids', 'weather', 'space-weather'].includes(select.value),
       });
