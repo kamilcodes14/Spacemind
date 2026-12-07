@@ -337,7 +337,7 @@ function mountDatasetLibrary(host) {
 export function mountTool(host, input, { live = false, saved = true } = {}) {
   let tool;
   try {
-    tool = validateTool(input);
+    tool = input?.kind === 'dataset' ? { kind: 'dataset', params: {} } : validateTool(input);
   } catch {
     host.append(
       el(
