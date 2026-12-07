@@ -667,12 +667,13 @@ function openLab(initialKind) {
     select = el('select');
   select.setAttribute('aria-label', 'Research tool');
   Object.entries(titles)
-    .filter(([k]) => k !== 'mast-products')
+    .filter(([k]) => !['mast-products','research-studio','experiment-studio'].includes(k))
     .forEach(([k, t]) => {
       const o = el('option', null, t);
       o.value = k;
       select.append(o);
     });
+  for (const [kind,title] of [['research-studio','Literature & research-gap studio'],['experiment-studio','Reproducible experiment runner']]) { const o=el('option',null,title); o.value=kind; select.append(o); }
   const form = el('form'),
     fields = el('div', 'science-fields'),
     output = el('div'),
