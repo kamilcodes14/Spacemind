@@ -1,4 +1,5 @@
 import {build} from 'esbuild';
+import {resolve} from 'node:path';
 import {mkdir,rm,readFile,writeFile,copyFile,cp} from 'node:fs/promises';
 const url=process.env.SUPABASE_URL?.replace(/\/$/,'');
 const key=process.env.SUPABASE_PUBLISHABLE_KEY||process.env.SUPABASE_ANON_KEY;
