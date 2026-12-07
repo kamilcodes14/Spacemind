@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from science.literature import (
+from src.science.literature import (
     LiteratureSearchError, deduplicate_papers, search_arxiv, search_literature,
     search_nasa_ads, search_nasa_ntrs, search_semantic_scholar,
 )
