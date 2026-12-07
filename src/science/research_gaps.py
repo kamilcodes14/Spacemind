@@ -1,0 +1,151 @@
+"""Evidence-first candidate research-gap classification.
+
+This module does not decide novelty. It organizes explicit author statements
+and limitation-derived or comparative hypotheses with traceable evidence.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+
+class ResearchGapValidationError(ValueError):
+    """Raised when a gap candidate lacks valid evidence or classification."""
+
+
+ALLOWED_TYPES = {
+    "explicit_author_gap",
+    "limitation_derived",
+    "literature_comparison",
+    "emerging_opportunity",
+}
+ALLOWED_STRENGTH = {"low", "moderate", "strong"}
+
+
+def build_gap_report(
+    topic: str,
+    papers: list[dict[str, Any]],
+    candidates: list[dict[str, Any]],
+    *,
+    searched_sources: list[str],
+    search_date: str,
+    queries: list[str],
+    inaccessible_sources: list[str] | None = None,
+) -> dict[str, Any]:
+    """Validate an evidence-backed candidate gap report from normalized inputs."""
+    if not isinstance(topic, str) or not topic.strip() or len(topic) > 500:
+        raise ResearchGapValidationError("A research topic between 1 and 500 characters is required.")
+    if not isinstance(papers, list) or len(papers) > 500:
+        raise ResearchGapValidationError("papers must be an array of at most 500 records.")
+    if not isinstance(candidates, list) or len(candidates) > 100:
+        raise ResearchGapValidationError("candidates must be an array of at most 100 items.")
+    if not isinstance(searched_sources, list) or not searched_sources:
+        raise ResearchGapValidationError("At least one searched source must be recorded.")
+    if not isinstance(search_date, str) or len(search_date) > 40 or not search_date.strip():
+        raise ResearchGapValidationError("A search date is required.")
+    if not isinstance(queries, list) or not queries or any(not isinstance(q, str) or not q.strip() for q in queries):
+        raise ResearchGapValidationError("At least one non-empty search query must be recorded.")
+
+    paper_by_id = {}
+    for paper in papers:
+        if not isinstance(paper, dict):
+            raise ResearchGapValidationError("Each paper must be an object.")
+        paper_id = paper.get("paper_id")
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ResearchGapValidationError("Every paper needs a stable paper_id.")
+        if paper_id in paper_by_id:
+            continue
+        evidence = paper.get("evidence", [])
+        if not isinstance(evidence, list):
+            raise ResearchGapValidationError("Paper evidence must be an array.")
+        paper_by_id[paper_id] = {**paper, "evidence": evidence}
+
+    validated = []
+    for index, candidate in enumerate(candidates):
+        if not isinstance(candidate, dict):
+            raise ResearchGapValidationError(f"Candidate {index + 1} must be an object.")
+        description = candidate.get("description")
+        gap_type = candidate.get("type")
+        strength = candidate.get("evidence_strength")
+        if not isinstance(description, str) or not description.strip() or len(description) > 4000:
+            raise ResearchGapValidationError(f"Candidate {index + 1} needs a concise description.")
+        if gap_type not in ALLOWED_TYPES:
+            raise ResearchGapValidationError(f"Candidate {index + 1} has an unsupported gap type.")
+        if strength not in ALLOWED_STRENGTH:
+            raise ResearchGapValidationError(f"Candidate {index + 1} needs a valid evidence-strength label.")
+        references = candidate.get("evidence", [])
+        if not isinstance(references, list) or not references:
+            raise ResearchGapValidationError(f"Candidate {index + 1} must cite supporting evidence.")
+        checked = []
+        for ref in references:
+            if not isinstance(ref, dict):
+                raise ResearchGapValidationError("Evidence references must be objects.")
+            paper_id = ref.get("paper_id")
+            page_number = ref.get("page_number")
+            quote = ref.get("quote")
+            if paper_id not in paper_by_id:
+                raise ResearchGapValidationError("Evidence references an unknown paper.")
+            if not isinstance(page_number, int) or not isinstance(quote, str) or len(quote.strip()) < 8:
+                raise ResearchGapValidationError("Evidence must include a page number and supporting quote.")
+            valid_evidence = paper_by_id[paper_id]["evidence"]
+            if not any(
+                item.get("page_number") == page_number
+                and isinstance(item.get("quote"), str)
+                and item["quote"].casefold() == quote.casefold()
+                for item in valid_evidence
+            ):
+                raise ResearchGapValidationError("Candidate evidence must exactly match a stored paper evidence span.")
+            checked.append({"paper_id": paper_id, "page_number": page_number, "quote": quote})
+        contradictions = candidate.get("contradictory_evidence", [])
+        if not isinstance(contradictions, list):
+            raise ResearchGapValidationError("contradictory_evidence must be an array.")
+        checked_contradictions = []
+        for ref in contradictions:
+            if not isinstance(ref, dict):
+                raise ResearchGapValidationError("Contradictory evidence references must be objects.")
+            paper_id = ref.get("paper_id")
+            page_number = ref.get("page_number")
+            quote = ref.get("quote")
+            if paper_id not in paper_by_id:
+                raise ResearchGapValidationError("Contradictory evidence references an unknown paper.")
+            if not isinstance(page_number, int) or not isinstance(quote, str) or len(quote.strip()) < 8:
+                raise ResearchGapValidationError("Contradictory evidence must include a page number and supporting quote.")
+            valid_evidence = paper_by_id[paper_id]["evidence"]
+            if not any(
+                item.get("page_number") == page_number
+                and isinstance(item.get("quote"), str)
+                and item["quote"].casefold() == quote.casefold()
+                for item in valid_evidence
+            ):
+                raise ResearchGapValidationError("Contradictory evidence must exactly match a stored paper evidence span.")
+            checked_contradictions.append({"paper_id": paper_id, "page_number": page_number, "quote": quote})
+        questions = candidate.get("suggested_questions", [])
+        if not isinstance(questions, list) or len(questions) > 20 or any(not isinstance(q, str) for q in questions):
+            raise ResearchGapValidationError("suggested_questions must be an array of at most 20 strings.")
+        validated.append({
+            "description": description.strip(),
+            "type": gap_type,
+            "evidence_strength": strength,
+            "evidence": checked,
+            "contradictory_evidence": checked_contradictions,
+            "suggested_questions": questions,
+            "status": "candidate_not_confirmed_novelty",
+        })
+
+    return {
+        "schema": "spacemind.research-gap-report.v1",
+        "topic": topic.strip(),
+        "search": {
+            "searched_sources": sorted(set(searched_sources)),
+            "search_date": search_date,
+            "queries": queries,
+            "inaccessible_sources": inaccessible_sources or [],
+            "papers_considered": len(paper_by_id),
+        },
+        "candidates": validated,
+        "limitations": [
+            "A candidate gap is not proof that no prior work exists.",
+            "The report is limited to the recorded queries, sources, accessible papers and extraction coverage.",
+            "Evidence strength describes support in this collected corpus, not objective novelty.",
+            "Interpretation must be reviewed by a domain expert before treating a candidate as a research direction.",
+        ],
+    }
