@@ -11,6 +11,7 @@ import io
 import json
 import math
 import statistics
+import zipfile
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from typing import Any
@@ -20,7 +21,9 @@ MAX_ROWS = 100_000
 MAX_COLUMNS = 256
 MAX_CELL_CHARS = 100_000
 PREVIEW_ROWS = 20
-SUPPORTED_FORMATS = {"csv", "json", "fits", "fit"}
+SUPPORTED_FORMATS = {"csv", "json", "fits", "fit", "xlsx"}
+MAX_XLSX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+MAX_XLSX_RATIO = 100
 
 class DatasetError(ValueError):
     """An upload is malformed, unsupported, or exceeds an inspection limit."""
@@ -30,7 +33,7 @@ def _format_for(filename: str) -> str:
         raise DatasetError("Invalid filename.")
     suffix = PurePosixPath(filename.replace("\\", "/")).suffix.lower().lstrip(".")
     if suffix not in SUPPORTED_FORMATS:
-        raise DatasetError("Supported formats are CSV, JSON and FITS.")
+        raise DatasetError("Supported formats are CSV, JSON, XLSX and FITS.")
     return "fits" if suffix in {"fits", "fit"} else suffix
 
 def _scalar(value: Any) -> Any:
@@ -132,6 +135,72 @@ def _records_fits(raw: bytes) -> tuple[list[str], list[dict[str, Any]]]:
         rows.append(row)
     return headers, rows
 
+
+def _records_xlsx(raw: bytes) -> tuple[list[str], list[dict[str, Any]]]:
+    """Read the first worksheet without evaluating formulas or extracting files."""
+    try:
+        import openpyxl
+    except ImportError as exc:
+        raise DatasetError("XLSX inspection requires the optional openpyxl dependency.") from exc
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            members = archive.infolist()
+            if len(members) > 2_000:
+                raise DatasetError("The XLSX archive contains too many entries.")
+            total_size = sum(item.file_size for item in members)
+            if total_size > MAX_XLSX_UNCOMPRESSED_BYTES:
+                raise DatasetError("The expanded XLSX workbook exceeds the inspection limit.")
+            for item in members:
+                if item.file_size and item.file_size / max(item.compress_size, 1) > MAX_XLSX_RATIO:
+                    raise DatasetError("The XLSX archive has an unsafe compression ratio.")
+            if not any(item.filename == "xl/workbook.xml" for item in members):
+                raise DatasetError("The uploaded XLSX workbook is invalid.")
+        workbook = openpyxl.load_workbook(
+            io.BytesIO(raw), read_only=True, data_only=True, keep_links=False
+        )
+        try:
+            if not workbook.worksheets:
+                raise DatasetError("The XLSX workbook contains no worksheets.")
+            sheet = workbook.worksheets[0]
+            iterator = sheet.iter_rows(values_only=True)
+            try:
+                first_row = next(iterator)
+            except StopIteration as exc:
+                raise DatasetError("The first worksheet is empty.") from exc
+            headers = [str(value).strip() if value is not None else "" for value in first_row]
+            while headers and not headers[-1]:
+                headers.pop()
+            if not headers or any(not value for value in headers):
+                raise DatasetError("The first worksheet requires non-empty column headers.")
+            if len(headers) != len(set(headers)):
+                raise DatasetError("XLSX column names must be unique.")
+            if len(headers) > MAX_COLUMNS:
+                raise DatasetError(f"Datasets may contain at most {MAX_COLUMNS} columns.")
+            rows = []
+            for values in iterator:
+                if all(value is None for value in values):
+                    continue
+                if len(rows) >= MAX_ROWS:
+                    raise DatasetError(f"Datasets may contain at most {MAX_ROWS} rows.")
+                normalized = {}
+                for index, header in enumerate(headers):
+                    value = values[index] if index < len(values) else None
+                    if isinstance(value, (datetime,)):
+                        value = value.isoformat()
+                    elif hasattr(value, "isoformat") and not isinstance(value, str):
+                        value = value.isoformat()
+                    if isinstance(value, str) and len(value) > MAX_CELL_CHARS:
+                        raise DatasetError("A cell exceeds the maximum permitted length.")
+                    normalized[header] = _scalar(value)
+                rows.append(normalized)
+            return headers, rows
+        finally:
+            workbook.close()
+    except DatasetError:
+        raise
+    except (zipfile.BadZipFile, OSError, ValueError, KeyError, TypeError) as exc:
+        raise DatasetError("The XLSX workbook could not be parsed safely.") from exc
+
 def _numeric(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -182,6 +251,8 @@ def inspect_dataset(filename: str, content: bytes | bytearray | memoryview) -> d
         headers, rows = _records_csv(raw)
     elif fmt == "json":
         headers, rows = _records_json(raw)
+    elif fmt == "xlsx":
+        headers, rows = _records_xlsx(raw)
     else:
         headers, rows = _records_fits(raw)
     if not rows:
