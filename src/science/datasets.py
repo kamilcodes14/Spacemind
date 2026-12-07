@@ -162,6 +162,10 @@ def _records_xlsx(raw: bytes) -> tuple[list[str], list[dict[str, Any]]]:
             if not workbook.worksheets:
                 raise DatasetError("The XLSX workbook contains no worksheets.")
             sheet = workbook.worksheets[0]
+            if sheet.max_column > MAX_COLUMNS:
+                raise DatasetError(f"Datasets may contain at most {MAX_COLUMNS} columns.")
+            if sheet.max_row > MAX_ROWS + 1:
+                raise DatasetError(f"Datasets may contain at most {MAX_ROWS} rows.")
             iterator = sheet.iter_rows(values_only=True)
             try:
                 first_row = next(iterator)
@@ -198,7 +202,7 @@ def _records_xlsx(raw: bytes) -> tuple[list[str], list[dict[str, Any]]]:
             workbook.close()
     except DatasetError:
         raise
-    except (zipfile.BadZipFile, OSError, ValueError, KeyError, TypeError) as exc:
+    except Exception as exc:
         raise DatasetError("The XLSX workbook could not be parsed safely.") from exc
 
 def _numeric(value: Any) -> float | None:
