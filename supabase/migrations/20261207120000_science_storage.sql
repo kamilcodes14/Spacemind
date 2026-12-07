@@ -3,7 +3,7 @@
 -- is not applied to the hosted Supabase project by this change.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
-  ('science-datasets', 'science-datasets', false, 10485760, array['text/csv', 'application/json', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/fits', 'text/plain', 'application/octet-stream']),
+  ('science-datasets', 'science-datasets', false, 20971520, array['text/csv', 'application/json', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/fits', 'text/plain', 'application/octet-stream']),
   ('science-artifacts', 'science-artifacts', false, 10485760, array['application/json'])
 on conflict (id) do update
 set public = false,
@@ -16,7 +16,7 @@ create table public.science_datasets (
   file_name text not null check (length(btrim(file_name)) between 1 and 255),
   format text not null check (format in ('csv', 'json', 'xlsx', 'fits')),
   content_type text not null check (content_type in ('text/csv', 'application/json', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/fits', 'text/plain', 'application/octet-stream')),
-  size_bytes bigint not null check (size_bytes between 1 and 10485760),
+  size_bytes bigint not null check (size_bytes between 1 and 20971520),
   sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
   object_path text not null,
   inspection jsonb not null default '{}'::jsonb
