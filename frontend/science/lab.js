@@ -31,6 +31,7 @@ const titles = {
   python: 'Python workspace',
   'mast-products': 'Observation products',
   dataset: 'Scientific dataset library',
+  'research-studio': 'Literature & research-gap studio',
 };
 const defaults = {
   ...advancedDefaults,
@@ -281,6 +282,95 @@ async function fetchData(host, tool, trigger) {
   }
 }
 
+function mountResearchStudio(host) {
+  const panel = el('section', 'science-card');
+  panel.append(
+    el('p', 'science-note', 'Search scholarly literature, inspect abstracts and source provenance, save relevant papers, and draft traceable research-gap hypotheses. A gap hypothesis is not proof of novelty; verify it against full papers and broader literature.'),
+  );
+  const query = el('input');
+  query.type = 'search';
+  query.maxLength = 100;
+  query.placeholder = 'e.g. exoplanet atmospheric retrieval with JWST';
+  query.setAttribute('aria-label', 'Literature search query');
+  const source = el('select');
+  source.setAttribute('aria-label', 'Literature source');
+  [['scholar','Semantic Scholar'],['ads','NASA ADS']].forEach(([value,label]) => {
+    const option = el('option', null, label); option.value = value; source.append(option);
+  });
+  const search = button('Search literature', runSearch, true);
+  const status = el('p', 'science-status', 'Search up to 20 records per request.');
+  status.setAttribute('role','status');
+  const results = el('div');
+  const gaps = el('div');
+  panel.append(query, source, search, status, results, gaps);
+  host.append(panel);
+  let latest = [];
+  async function runSearch() {
+    const q = query.value.trim();
+    if (q.length < 2) { status.textContent = 'Enter at least two characters.'; return; }
+    search.disabled = true; results.replaceChildren(); gaps.replaceChildren();
+    status.textContent = 'Searching literature sources…';
+    try {
+      const data = await window.SpaceMindBackend.request('/discovery', {
+        method: 'POST', body: JSON.stringify({kind: source.value, query: q}),
+      });
+      latest = Array.isArray(data.papers) ? data.papers : [];
+      status.textContent = `${latest.length} records · ${data.source || source.options[source.selectedIndex].text} · retrieved ${new Date().toISOString()}`;
+      if (data.warnings?.length) status.append(el('span','notice',' ' + data.warnings.join(' ')));
+      if (!latest.length) results.append(el('p','muted','No papers returned. Try another query or source.'));
+      latest.forEach((paper,index) => {
+        const item = el('article','science-card');
+        item.append(el('h4',null,paper.title || 'Untitled paper'));
+        item.append(el('p','science-note',[paper.year,paper.authors?.slice(0,5).join(', ')].filter(Boolean).join(' · ')));
+        if (paper.snippet) item.append(el('p',null,paper.snippet.slice(0,1800)));
+        const actions = el('div','science-actions');
+        if (paper.url) { const a=link(paper.url,'Open source ↗'); if(a) actions.append(a); }
+        actions.append(button('Save paper',async()=>{
+          try {
+            await window.SpaceMindBackend.request('/papers',{method:'POST',body:JSON.stringify({
+              title:paper.title || 'Untitled paper',
+              metadata:{authors:paper.authors||[],year:paper.year||null,url:paper.url||null,doi:paper.doi||null,arxiv_id:paper.arxiv_id||null,origin:paper.origin||source.value,abstract:paper.snippet||''},
+              pages:[],
+            })});
+            status.textContent='Paper metadata saved to your private library. Full text has not been imported.';
+          } catch(error) { status.textContent='Could not save paper: '+error.message; }
+        }));
+        item.append(actions); results.append(item);
+      });
+      if (latest.length) {
+        const make = button('Draft research-gap hypotheses from these abstracts', draftGaps);
+        gaps.append(make);
+      }
+    } catch(error) {
+      status.textContent='Literature search failed: '+error.message;
+    } finally { search.disabled=false; }
+  }
+  function draftGaps() {
+    gaps.replaceChildren(el('h4',null,'Evidence review · candidate hypotheses'));
+    const corpus=latest.map(p=>String(p.snippet||'')).join(' ').toLowerCase();
+    const patterns=[
+      ['limited sample','Small sample sizes may limit generalization. Look for studies explicitly identifying sample-size constraints.'],
+      ['future work','Authors identify future work; compare these statements across the retrieved papers.'],
+      ['uncertainty','Measurement or model uncertainty may be a cross-paper limitation. Check methods and uncertainty budgets.'],
+      ['not well understood','The retrieved abstracts indicate an area described as incompletely understood; inspect full-text evidence.'],
+      ['however','Contrasting results may exist. Compare methods, datasets, and assumptions before classifying a contradiction.'],
+    ];
+    const found=patterns.filter(([term])=>corpus.includes(term));
+    const list=found.length?found:patterns.slice(0,3);
+    list.forEach(([term,description])=>{
+      const box=el('article','science-card');
+      box.append(el('strong',null,'Candidate theme: '+term),el('p',null,description));
+      box.append(el('p','science-note','Evidence basis: retrieved abstracts only. This is a lead for human review, not an AI-verified research gap.'));
+      gaps.append(box);
+    });
+    gaps.append(button('Download evidence review JSON',()=>download({
+      schema:'spacemind.gap-review.v1',topic:query.value.trim(),generated_at:new Date().toISOString(),
+      source:source.value,records:latest.map(p=>({title:p.title,year:p.year,url:p.url,abstract_excerpt:p.snippet})),
+      candidate_themes:list.map(([theme,description])=>({theme,description,evidence_level:'abstract_only',requires_full_text_review:true})),
+      limitations:['Abstract-only review','No novelty guarantee','No causal contradiction determination','Provider coverage is incomplete'],
+    },'spacemind-research-gap-review.json')));
+  }
+}
 function mountDatasetLibrary(host) {
   const panel = el('section', 'science-card');
   panel.append(el('p', 'science-note', 'Store CSV, JSON, Excel and FITS source files privately in your SpaceMind account. Upload validation here checks filename, format and size; run scientific parsing and quality checks in the analysis workspace before relying on the data.'));
@@ -394,6 +484,8 @@ export function mountTool(host, input, { live = false, saved = true } = {}) {
     );
   } else if (tool.kind === 'dataset') {
     mountDatasetLibrary(card);
+  } else if (tool.kind === 'research-studio') {
+    mountResearchStudio(card);
   } else if (tool.kind === 'lagrange')
     disposers.push(mountLagrange(card, tool.params.system));
   else if (
@@ -545,7 +637,7 @@ function openLab(initialKind) {
     open.textContent = ['asteroids', 'weather', 'space-weather'].includes(select.value)
       ? 'Fetch NASA / NOAA data'
       : 'Open tool';
-    if (['orbit', 'python', 'dataset'].includes(select.value)) return;
+    if (['orbit', 'python', 'dataset', 'research-studio'].includes(select.value)) return;
     for (const [key, value] of Object.entries(values)) {
       const label = el('label', null, labels[key] || key);
       let input;
@@ -614,7 +706,7 @@ function openLab(initialKind) {
     }
     output.replaceChildren();
     try {
-      mountTool(output, select.value === 'dataset' ? { kind: 'dataset', params: {} } : validateTool({ kind: select.value, params: values }), {
+      mountTool(output, ['dataset', 'research-studio'].includes(select.value) ? { kind: select.value, params: {} } : validateTool({ kind: select.value, params: values }), {
         saved: false,
         live: ['asteroids', 'weather', 'space-weather'].includes(select.value),
       });
