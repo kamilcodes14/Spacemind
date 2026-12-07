@@ -175,6 +175,45 @@ async function deleteScienceDataset(id) {
   return { ok: true };
 }
 
+async function listScienceExperiments(projectId) {
+  await ready;
+  const u = await user();
+  let query = client.from('science_experiments')
+    .select('id,project_id,title,artifact_size_bytes,sha256,manifest,created_at')
+    .eq('user_id', u.id).order('created_at', { ascending: false }).limit(100);
+  if (projectId) query = query.eq('project_id', projectId);
+  return checked(await query);
+}
+async function saveScienceExperiment(projectId, manifest, result) {
+  await ready;
+  const u = await user();
+  if (typeof projectId !== 'string' || !projectId) fail('Choose a research project first.');
+  if (!manifest || typeof manifest !== 'object' || !result || typeof result !== 'object') fail('Experiment manifest and result are required.');
+  const id = crypto.randomUUID();
+  const payload = JSON.stringify({schema:'spacemind.experiment-artifact.v1',manifest,result});
+  const bytes = new TextEncoder().encode(payload);
+  if (bytes.byteLength < 1 || bytes.byteLength > 10 * 1024 * 1024) fail('Experiment artifacts must be under 10 MiB.');
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const sha256 = Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+  const path = u.id + '/' + id + '.json';
+  const uploaded = await client.storage.from('science-artifacts').upload(path,new Blob([bytes],{type:'application/json'}),{contentType:'application/json',upsert:false});
+  if(uploaded.error) fail(uploaded.error.message || 'Experiment artifact upload failed.');
+  const saved = await client.from('science_experiments').insert({
+    id,user_id:u.id,project_id:projectId,title:String(manifest.name || 'Scientific experiment').slice(0,200),
+    artifact_path:path,artifact_size_bytes:bytes.byteLength,sha256,manifest,
+  }).select('id,project_id,title,artifact_size_bytes,sha256,created_at').single();
+  if(saved.error){await client.storage.from('science-artifacts').remove([path]);checked(saved);}
+  return saved.data;
+}
+async function downloadScienceExperiment(id) {
+  await ready;
+  const u=await user();
+  const row=checked(await client.from('science_experiments').select('artifact_path,title')
+    .eq('id',id).eq('user_id',u.id).single());
+  const result=await client.storage.from('science-artifacts').download(row.artifact_path);
+  if(result.error) fail(result.error.message || 'Experiment artifact download failed.');
+  return {file:result.data,fileName:row.title.replace(/[^a-z0-9_-]+/gi,'-')+'.json'};
+}
 async function request(path, options = {}) {
   await ready;
   const method = options.method || 'GET',
@@ -581,4 +620,4 @@ client.auth.onAuthStateChange((event) => {
       0,
     );
 });
-window.SpaceMindBackend = { request, provider: 'supabase', saveScienceDataset, listScienceDatasets, downloadScienceDataset, deleteScienceDataset };
+window.SpaceMindBackend = { request, provider: 'supabase', saveScienceDataset, listScienceDatasets, downloadScienceDataset, deleteScienceDataset, listScienceExperiments, saveScienceExperiment, downloadScienceExperiment };
