@@ -19,7 +19,7 @@ def test_light_curve_median_normalization_and_phase():
     assert result["normalized_flux"] == [1, 1, 0.8, 1, 1]
     assert result["normalized_uncertainty"][2] == pytest.approx(0.02)
     assert result["phase"] == [0, -0.5, 0, -0.5, 0]
-    assert "no transit fitting" in result["warnings"][0]
+    assert "no detrending, transit fitting" in result["warnings"][0]
 
 
 @pytest.mark.parametrize(
