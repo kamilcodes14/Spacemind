@@ -171,6 +171,8 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
   actions.append(
     run,
     stop,
+    inspectDataset,
+    downloadDatasetReport,
     download,
     resultDownload,
     exportCSV,
@@ -309,6 +311,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
   function setBusy(value) {
     run.disabled = value;
     upload.disabled = value;
+    inspectDataset.disabled = value || !upload.files?.length;
     packages.disabled = value;
     editor.readOnly = value;
     includeInputs.disabled = value;
@@ -363,7 +366,8 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  upload.onchange = async () => {\n    inspectDataset.disabled = !upload.files?.length;
+  upload.onchange = async () => {
+    inspectDataset.disabled = !upload.files?.length;
     const files = Array.from(upload.files || []);
     if (files.length !== 1) {
       status.textContent = 'Upload one file at a time.';
