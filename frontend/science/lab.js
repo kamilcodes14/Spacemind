@@ -30,6 +30,7 @@ const titles = {
   lagrange: 'Lagrange points',
   python: 'Python workspace',
   'mast-products': 'Observation products',
+  dataset: 'Scientific dataset library',
 };
 const defaults = {
   ...advancedDefaults,
@@ -279,6 +280,60 @@ async function fetchData(host, tool, trigger) {
     if (trigger) trigger.disabled = false;
   }
 }
+
+function mountDatasetLibrary(host) {
+  const panel = el('section', 'science-card');
+  panel.append(el('p', 'science-note', 'Store CSV, JSON, Excel and FITS source files privately in your SpaceMind account. Upload validation here checks filename, format and size; run scientific parsing and quality checks in the analysis workspace before relying on the data.'));
+  const file = el('input');
+  file.type = 'file';
+  file.accept = '.csv,.json,.xlsx,.fits,.fit,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/fits';
+  file.setAttribute('aria-label', 'Choose a scientific dataset');
+  const status = el('p', 'science-status', 'Choose a dataset to save it to your private library.');
+  status.setAttribute('role', 'status');
+  const list = el('div');
+  async function refresh() {
+    list.replaceChildren(el('p', 'pending', 'Loading your saved datasets…'));
+    const items = await window.SpaceMindBackend.listScienceDatasets();
+    list.replaceChildren();
+    if (!items.length) list.append(el('p', 'muted', 'No saved datasets yet.'));
+    for (const item of items) {
+      const card = el('article', 'resource-card');
+      card.append(
+        el('h4', null, item.file_name),
+        el('p', 'science-note', item.format.toUpperCase() + ' · ' + item.size_bytes.toLocaleString() + ' bytes · ' + new Date(item.created_at).toLocaleString()),
+        el('p', 'science-note', 'SHA-256: ' + item.sha256),
+        button('Download', async () => {
+          const result = await window.SpaceMindBackend.downloadScienceDataset(item.id);
+          const url = URL.createObjectURL(result.file);
+          const a = el('a'); a.href = url; a.download = result.fileName; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }),
+        button('Delete', async () => {
+          if (!confirm('Permanently delete ' + item.file_name + ' from your private library?')) return;
+          await window.SpaceMindBackend.deleteScienceDataset(item.id);
+          await refresh();
+        }),
+      );
+      list.append(card);
+    }
+  }
+  const save = button('Save dataset privately', async () => {
+    if (!file.files?.[0]) { status.textContent = 'Choose a file first.'; return; }
+    save.disabled = true;
+    try {
+      const result = await window.SpaceMindBackend.saveScienceDataset(file.files[0]);
+      status.textContent = 'Saved privately: ' + result.file_name + ' · SHA-256 ' + result.sha256;
+      file.value = '';
+      await refresh();
+    } catch (error) {
+      status.textContent = error.message || 'Dataset upload failed.';
+    } finally { save.disabled = false; }
+  }, true);
+  panel.append(file, save, status, button('Refresh library', () => refresh().catch(e => { status.textContent = e.message; })), list);
+  host.append(panel);
+  refresh().catch(e => { status.textContent = e.message; });
+}
+
 export function mountTool(host, input, { live = false, saved = true } = {}) {
   let tool;
   try {
@@ -337,6 +392,8 @@ export function mountTool(host, input, { live = false, saved = true } = {}) {
     disposers.push(
       mountPython(details, recipe('orbit', tool.params), { context: tool }),
     );
+  } else if (tool.kind === 'dataset') {
+    mountDatasetLibrary(card);
   } else if (tool.kind === 'lagrange')
     disposers.push(mountLagrange(card, tool.params.system));
   else if (
@@ -488,7 +545,7 @@ function openLab(initialKind) {
     open.textContent = ['asteroids', 'weather', 'space-weather'].includes(select.value)
       ? 'Fetch NASA / NOAA data'
       : 'Open tool';
-    if (['orbit', 'python'].includes(select.value)) return;
+    if (['orbit', 'python', 'dataset'].includes(select.value)) return;
     for (const [key, value] of Object.entries(values)) {
       const label = el('label', null, labels[key] || key);
       let input;
