@@ -1,6 +1,7 @@
 import workerSource from './python-worker.js?text';
 import datasetsSource from '../../src/science/datasets.py?text';
 import analysisSource from '../../src/science/analysis.py?text';
+import astronomySource from '../../src/science/astronomy.py?text';
 let worker,
   port,
   busy = false,
@@ -23,7 +24,7 @@ function getWorker() {
   URL.revokeObjectURL(url);
   worker.postMessage({
     type: 'science-modules',
-    modules: { datasets: datasetsSource, analysis: analysisSource },
+    modules: { datasets: datasetsSource, analysis: analysisSource, astronomy: astronomySource },
   });
   worker.onmessage = (e) => {
     const m = e.data;
