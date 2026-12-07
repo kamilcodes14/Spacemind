@@ -158,10 +158,13 @@ async function listScienceDatasets() {
 async function downloadScienceDataset(id) {
   await ready;
   const u = await user();
-  const row = checked(await client.from('science_datasets').select('object_path,file_name')
+  const row = checked(await client.from('science_datasets').select('object_path,file_name,sha256')
     .eq('id', id).eq('user_id', u.id).single());
   const result = await client.storage.from('science-datasets').download(row.object_path);
   if (result.error) fail(result.error.message || 'Dataset download failed.', 400);
+  const digest = await crypto.subtle.digest('SHA-256', await result.data.arrayBuffer());
+  const actual = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('');
+  if (actual !== row.sha256) fail('Dataset checksum mismatch. The stored file may be corrupted.', 503);
   return { file: result.data, fileName: row.file_name };
 }
 async function deleteScienceDataset(id) {
@@ -208,10 +211,13 @@ async function saveScienceExperiment(projectId, manifest, result) {
 async function downloadScienceExperiment(id) {
   await ready;
   const u=await user();
-  const row=checked(await client.from('science_experiments').select('artifact_path,title')
+  const row=checked(await client.from('science_experiments').select('artifact_path,title,sha256')
     .eq('id',id).eq('user_id',u.id).single());
   const result=await client.storage.from('science-artifacts').download(row.artifact_path);
   if(result.error) fail(result.error.message || 'Experiment artifact download failed.');
+  const digest=await crypto.subtle.digest('SHA-256',await result.data.arrayBuffer());
+  const actual=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+  if(actual!==row.sha256) fail('Experiment artifact checksum mismatch. The stored file may be corrupted.',503);
   return {file:result.data,fileName:row.title.replace(/[^a-z0-9_-]+/gi,'-')+'.json'};
 }
 async function request(path, options = {}) {
