@@ -23,7 +23,35 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
   const upload = document.createElement('input');
   upload.type = 'file';
   upload.setAttribute('aria-label', 'Upload science data or SPICE kernels');
-  upload.accept = '.bsp,.tls,.tpc,.tf,.bc,.tsc,.csv,.json,.fits,.fit,.txt';
+  upload.accept = '.bsp,.tls,.tpc,.tf,.bc,.tsc,.csv,.json,.xlsx,.fits,.fit,.txt';
+  const inspectDataset = document.createElement('button');
+  inspectDataset.className = 'secondary';
+  inspectDataset.textContent = 'Inspect uploaded dataset';
+  inspectDataset.disabled = true;
+  const downloadDatasetReport = document.createElement('button');
+  downloadDatasetReport.className = 'secondary';
+  downloadDatasetReport.textContent = 'Download dataset report';
+  downloadDatasetReport.disabled = true;
+  let datasetReport = null;
+  downloadDatasetReport.onclick = () => {
+    if (datasetReport)
+      downloadArtifact(JSON.stringify(datasetReport, null, 2), 'spacemind-dataset-inspection.json');
+  };
+  inspectDataset.onclick = () => {
+    const file = upload.files?.[0];
+    if (!file) {
+      status.textContent = 'Choose a CSV, JSON, XLSX or FITS dataset first.';
+      return;
+    }
+    if (!/\\.(csv|json|xlsx|fits|fit)$/i.test(file.name)) {
+      status.textContent = 'Dataset inspection supports CSV, JSON, XLSX and FITS files.';
+      return;
+    }
+    datasetReport = null;
+    downloadDatasetReport.disabled = true;
+    output.textContent = '';
+    send({ type: 'inspect-dataset', name: file.name });
+  };
   const packages = document.createElement('select');
   packages.setAttribute('aria-label', 'Optional scientific package');
   packages.innerHTML =
@@ -212,6 +240,19 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
             );
           images.append(save);
         }
+        if (m.type === 'dataset-inspection') {
+          try {
+            datasetReport = JSON.parse(m.text);
+            output.textContent = JSON.stringify(datasetReport, null, 2);
+            downloadDatasetReport.disabled = false;
+            status.textContent = 'Dataset inspection complete · ' +
+              datasetReport.dataset.row_count + ' rows · ' +
+              datasetReport.dataset.column_count + ' columns · SHA-256 ' +
+              datasetReport.dataset.sha256;
+          } catch {
+            status.textContent = 'The dataset inspection report could not be read.';
+          }
+        }
         if (m.type === 'table') {
           try {
             const data = JSON.parse(m.text);
@@ -322,7 +363,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  upload.onchange = async () => {
+  upload.onchange = async () => {\n    inspectDataset.disabled = !upload.files?.length;
     const files = Array.from(upload.files || []);
     if (files.length !== 1) {
       status.textContent = 'Upload one file at a time.';
