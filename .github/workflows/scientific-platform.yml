@@ -24,4 +24,6 @@ jobs:
           python -m pip install -r requirements-science.txt
           python -m pip install "pypdf>=4.2.0" "openpyxl>=3.1.5,<4" pytest
       - name: Run scientific platform tests
-        run: python -m pytest -q tests/test_science_datasets.py tests/test_science_analysis.py tests/test_science_papers.py tests/test_paper_intelligence.py tests/test_research_gaps.py
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/test_science_datasets.py tests/test_science_analysis.py tests/test_science_papers.py tests/test_paper_intelligence.py tests/test_research_gaps.py tests/test_science_literature.py tests/test_science_reproducibility.py
