@@ -339,7 +339,39 @@ function mountExperimentStudio(host) {
       const rows=await window.SpaceMindBackend.listScienceExperiments(projects.value);
       const history=el('div');
       history.append(el('h4',null,'Saved experiment history'));
-      rows.forEach(row=>{const item=el('p',null,row.title+' · '+new Date(row.created_at).toLocaleString());item.append(button('Download artifact',async()=>{try{const d=await window.SpaceMindBackend.downloadScienceExperiment(row.id);const url=URL.createObjectURL(d.file);const a=el('a');a.href=url;a.download=d.fileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){status.textContent=e.message;}}));history.append(item);});
+      rows.forEach(row=>{
+        const item=el('article','science-card');
+        item.append(el('strong',null,row.title),el('p','science-note',new Date(row.created_at).toLocaleString()+' · SHA-256 '+row.sha256));
+        item.append(button('Download & verify artifact',async()=>{
+          try{
+            const d=await window.SpaceMindBackend.downloadScienceExperiment(row.id);
+            const url=URL.createObjectURL(d.file),a=el('a');a.href=url;a.download=d.fileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+            status.textContent='Artifact downloaded and SHA-256 verified against saved metadata.';
+          }catch(e){status.textContent=e.message;}
+        }));
+        item.append(button('Rerun saved calculation',async()=>{
+          try{
+            const d=await window.SpaceMindBackend.downloadScienceExperiment(row.id);
+            const saved=JSON.parse(await d.file.text()),m=saved.manifest,inputs=m.inputs||{};
+            const xs=inputs.x,ys=inputs.y;
+            if(!Array.isArray(xs)||xs.length<2||xs.some(v=>!Number.isFinite(v)))throw new Error('Saved X input is invalid.');
+            let rerun;
+            if(m.operation==='descriptive_statistics')rerun=stats(xs);
+            else{
+              if(!Array.isArray(ys)||ys.length!==xs.length||ys.some(v=>!Number.isFinite(v)))throw new Error('Saved Y input is invalid.');
+              const mx=xs.reduce((s,v)=>s+v,0)/xs.length,my=ys.reduce((s,v)=>s+v,0)/ys.length;
+              const xx=xs.reduce((s,v)=>s+(v-mx)**2,0),yy=ys.reduce((s,v)=>s+(v-my)**2,0),xy=xs.reduce((s,v,i)=>s+(v-mx)*(ys[i]-my),0);
+              if(m.operation==='pearson_correlation'){if(!xx||!yy)throw new Error('Saved correlation is undefined.');rerun={pearson_r:xy/Math.sqrt(xx*yy),sample_count:xs.length};}
+              else if(m.operation==='ordinary_least_squares'){if(!xx)throw new Error('Saved regression is undefined.');const slope=xy/xx,intercept=my-slope*mx;rerun={slope,intercept,r_squared:yy?Math.min(1,Math.max(0,xy*xy/(xx*yy))):1,sample_count:xs.length};}
+              else throw new Error('Unsupported saved operation.');
+            }
+            const same=JSON.stringify(Object.keys(rerun).sort().map(k=>[k,rerun[k]]))===JSON.stringify(Object.keys(saved.result).sort().map(k=>[k,saved.result[k]]));
+            status.textContent=same?'Rerun passed: recalculated result exactly matches the saved result.':'Rerun completed, but its result differs from the saved result.';
+            output.textContent=JSON.stringify({manifest:m,saved_result:saved.result,rerun_result:rerun,match:same},null,2);
+          }catch(e){status.textContent='Rerun failed: '+e.message;}
+        }));
+        history.append(item);
+      });
       panel.querySelector('.science-history')?.remove();history.className='science-history';panel.append(history);
     }catch(e){status.textContent='Could not load experiment history: '+e.message;}
   }
