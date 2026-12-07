@@ -290,7 +290,14 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
           exportCSV.disabled = !rows.length;
         }
         if (m.type === 'done' || m.type === 'error') {
-          status.textContent = m.text;
+          if (m.type === 'done' && pending === 'inspect-dataset' && datasetReport) {
+            status.textContent = 'Dataset inspection complete · ' +
+              datasetReport.dataset.row_count + ' rows · ' +
+              datasetReport.dataset.column_count + ' columns · SHA-256 ' +
+              datasetReport.dataset.sha256;
+          } else {
+            status.textContent = m.text;
+          }
           status.classList.toggle('error', m.type === 'error');
           setBusy(false);
         }
