@@ -81,7 +81,7 @@ onmessage = async (e) => {
       py.globals.set('_dataset_filename', m.name);
       try {
         const report = await py.runPythonAsync(
-          "import json\nfrom spacemind_datasets import inspect_dataset\nwith open(_dataset_filename, 'rb') as stream: _report = inspect_dataset(_dataset_filename, stream.read())\njson.dumps(_report, allow_nan=False)",
+          "import json, math\\nfrom spacemind_datasets import inspect_dataset, _records_csv, _records_json, _records_fits, _records_xlsx\\nfrom spacemind_analysis import descriptive_statistics\\nwith open(_dataset_filename, 'rb') as stream: _raw = stream.read()\\n_report = inspect_dataset(_dataset_filename, _raw)\\n_parser = {'csv': _records_csv, 'json': _records_json, 'fits': _records_fits, 'xlsx': _records_xlsx}[_report['dataset']['format']]\\n_headers, _records = _parser(_raw)\\n_analysis = {}\\nfor _header in _headers:\\n    _numbers = []\\n    for _record in _records:\\n        _value = _record.get(_header)\\n        if isinstance(_value, bool) or _value is None: continue\\n        try: _number = float(_value)\\n        except (TypeError, ValueError): continue\\n        if math.isfinite(_number): _numbers.append(_number)\\n    if len(_numbers) >= 2: _analysis[_header] = descriptive_statistics(_numbers)\\n_report['analysis'] = {'method': 'SpaceMind descriptive_statistics', 'variance_convention': 'population', 'columns': _analysis}\\njson.dumps(_report, allow_nan=False)",
         );
         emit('dataset-inspection', report);
       } finally {
