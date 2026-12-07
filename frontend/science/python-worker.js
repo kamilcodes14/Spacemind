@@ -35,7 +35,7 @@ async function initialize() {
   runtime.FS.writeFile('/work/spacemind_datasets.py', scienceModules.datasets);
   runtime.FS.writeFile('/work/spacemind_analysis.py', scienceModules.analysis);
   await runtime.runPythonAsync(
-    "import sys\\nsys.path.insert(0, '/work')\\nimport spacemind_datasets, spacemind_analysis",
+    "import sys\nsys.path.insert(0, '/work')\nimport spacemind_datasets, spacemind_analysis",
   );
   await runtime.runPythonAsync(
     "import matplotlib\nmatplotlib.use('Agg')\nfrom astropy.utils import iers\niers.conf.auto_download = False",
@@ -76,12 +76,12 @@ onmessage = async (e) => {
       if (!py.FS.isFile(stat.mode)) throw Error('Upload this dataset to the Python workspace first.');
       if (m.name.toLowerCase().endsWith('.xlsx')) {
         emit('status', 'Loading the Excel reader…');
-        await py.runPythonAsync('import micropip\\nawait micropip.install("openpyxl==3.1.5")');
+        await py.runPythonAsync('import micropip\nawait micropip.install("openpyxl==3.1.5")');
       }
       py.globals.set('_dataset_filename', m.name);
       try {
         const report = await py.runPythonAsync(
-          "import json\\nfrom spacemind_datasets import inspect_dataset\\nwith open(_dataset_filename, 'rb') as stream: _report = inspect_dataset(_dataset_filename, stream.read())\\njson.dumps(_report, allow_nan=False)",
+          "import json\nfrom spacemind_datasets import inspect_dataset\nwith open(_dataset_filename, 'rb') as stream: _report = inspect_dataset(_dataset_filename, stream.read())\njson.dumps(_report, allow_nan=False)",
         );
         emit('dataset-inspection', report);
       } finally {
