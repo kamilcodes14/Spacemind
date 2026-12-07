@@ -167,7 +167,8 @@ $('deleteAccount').hidden = true;
 $('settingEmail').closest('label').hidden = true;
 $('settingEmail').parentElement.nextElementSibling.hidden = true;
 $('socialAuth').hidden = !hostedAuth;
-$('resendConfirmation').hidden = !hostedAuth;
+$('resendConfirmation').hidden = true;
+$('forgotPassword').hidden = true;
 $('googleSignIn').onclick = async () => {
   authBusy(true);
   $('authError').textContent = '';
@@ -1186,8 +1187,8 @@ $('forgotPassword').onclick = async () => {
   }
 };
 function showRecovery() {
-  if (window.SpaceMindRecoveryPending && !$('recoveryDialog').open)
-    $('recoveryDialog').showModal();
+  // SpaceMind no longer exposes its broken in-app password-recovery flow.
+  window.SpaceMindRecoveryPending = false;
 }
 window.addEventListener('spacemind-recovery', showRecovery);
 window.addEventListener('spacemind-signed-out', () => {

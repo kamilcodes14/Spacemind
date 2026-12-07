@@ -23,3 +23,8 @@
  .top-actions #nasaDataBtn::after{content:'NASA';font-size:10px}
  .top-actions #spaceWeatherBtn::after{content:'Weather';font-size:10px}
 }
+
+/* Google-only sign-in: keep legacy email/password handlers dormant without exposing their UI. */
+.auth-tabs,#authForm,#forgotPassword,#resendConfirmation,#recoveryDialog,.auth-divider{display:none!important}
+.auth-access-note{font-size:13px;line-height:1.6;color:var(--muted);text-align:center;margin:0 0 20px}
+#auth .social-auth{margin:0}
