@@ -14,5 +14,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run standard-library dataset tests
-        run: python -m unittest discover -s tests -p 'test_science_datasets.py' -v
+      - name: Install dataset parser dependencies
+        run: python -m pip install "openpyxl>=3.1.5,<4" pytest
+      - name: Run dataset inspection tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_science_datasets.py
