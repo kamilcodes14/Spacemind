@@ -110,6 +110,71 @@ async function invoke(name, body, method = 'POST') {
   return data;
 }
 
+
+async function saveScienceDataset(file) {
+  await ready;
+  const u = await user();
+  if (!(file instanceof File)) fail('Choose a dataset file first.');
+  if (file.size < 1 || file.size > 20 * 1024 * 1024)
+    fail('Dataset files must be between 1 byte and 20 MiB.');
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  if (!['csv', 'json', 'xlsx', 'fits', 'fit'].includes(extension))
+    fail('Supported dataset formats are CSV, JSON, XLSX and FITS.');
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,240}$/.test(file.name))
+    fail('Use a simple filename with letters, numbers, spaces, dots, underscores or hyphens.');
+  const format = extension === 'fit' ? 'fits' : extension;
+  const contentType = ({
+    csv: 'text/csv',
+    json: 'application/json',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    fits: 'application/fits',
+  })[format];
+  const bytes = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const sha256 = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('');
+  const id = crypto.randomUUID();
+  const objectPath = u.id + '/' + id + '.' + format;
+  const storage = client.storage.from('science-datasets');
+  const uploaded = await storage.upload(objectPath, file, { contentType, cacheControl: '3600', upsert: false });
+  if (uploaded.error) fail(uploaded.error.message || 'Dataset upload failed.', 400);
+  const saved = await client.from('science_datasets').insert({
+    id, user_id: u.id, file_name: file.name, format, content_type: contentType,
+    size_bytes: file.size, sha256, object_path: objectPath,
+    inspection: { schema: 'spacemind.dataset-upload.v1', ingestion: 'browser_upload', validation: 'filename_size_and_checksum_only' },
+  }).select('id,file_name,format,size_bytes,sha256,created_at').single();
+  if (saved.error) {
+    await storage.remove([objectPath]);
+    checked(saved);
+  }
+  return saved.data;
+}
+async function listScienceDatasets() {
+  await ready;
+  const u = await user();
+  return checked(await client.from('science_datasets')
+    .select('id,file_name,format,size_bytes,sha256,created_at')
+    .eq('user_id', u.id).order('created_at', { ascending: false }).limit(100));
+}
+async function downloadScienceDataset(id) {
+  await ready;
+  const u = await user();
+  const row = checked(await client.from('science_datasets').select('object_path,file_name')
+    .eq('id', id).eq('user_id', u.id).single());
+  const result = await client.storage.from('science-datasets').download(row.object_path);
+  if (result.error) fail(result.error.message || 'Dataset download failed.', 400);
+  return { file: result.data, fileName: row.file_name };
+}
+async function deleteScienceDataset(id) {
+  await ready;
+  const u = await user();
+  const row = checked(await client.from('science_datasets').select('object_path')
+    .eq('id', id).eq('user_id', u.id).single());
+  checked(await client.from('science_datasets').delete().eq('id', id).eq('user_id', u.id));
+  const removed = await client.storage.from('science-datasets').remove([row.object_path]);
+  if (removed.error) fail('Dataset metadata was deleted, but its storage object could not be removed. Contact support with dataset ID ' + id + '.', 503);
+  return { ok: true };
+}
+
 async function request(path, options = {}) {
   await ready;
   const method = options.method || 'GET',
@@ -512,4 +577,4 @@ client.auth.onAuthStateChange((event) => {
       0,
     );
 });
-window.SpaceMindBackend = { request, provider: 'supabase' };
+window.SpaceMindBackend = { request, provider: 'supabase', saveScienceDataset, listScienceDatasets, downloadScienceDataset, deleteScienceDataset };
