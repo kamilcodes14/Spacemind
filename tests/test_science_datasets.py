@@ -55,5 +55,38 @@ class DatasetInspectionTests(unittest.TestCase):
         self.assertEqual(preview["dataset"]["preview_row_count"], 20)
         self.assertTrue(preview["dataset"]["truncated"])
 
+
+    def test_xlsx_first_sheet_inspection_and_numeric_summary(self):
+        import io
+        import pytest
+        openpyxl = pytest.importorskip("openpyxl")
+        workbook = openpyxl.Workbook()
+        sheet = workbook.active
+        sheet.append(["time", "flux", "flag"])
+        sheet.append([1, 0.9, True])
+        sheet.append([2, 1.1, False])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        result = inspect_dataset("curve.xlsx", buffer.getvalue())
+        self.assertEqual(result["dataset"]["format"], "xlsx")
+        self.assertEqual(result["dataset"]["row_count"], 2)
+        self.assertEqual(result["columns"][1]["numeric"]["mean"], 1.0)
+        self.assertEqual(result["preview"][0]["flag"], True)
+
+    def test_xlsx_rejects_invalid_archives_and_duplicate_headers(self):
+        import io
+        import pytest
+        openpyxl = pytest.importorskip("openpyxl")
+        with self.assertRaises(DatasetError):
+            inspect_dataset("broken.xlsx", b"not a workbook")
+        workbook = openpyxl.Workbook()
+        sheet = workbook.active
+        sheet.append(["flux", "flux"])
+        sheet.append([0.9, 1.1])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        with self.assertRaises(DatasetError):
+            inspect_dataset("duplicate.xlsx", buffer.getvalue())
+
 if __name__ == "__main__":
     unittest.main()
