@@ -30,12 +30,13 @@ async function initialize() {
   ]);
   runtime.FS.mkdirTree('/work');
   runtime.FS.chdir('/work');
-  if (!scienceModules?.datasets || !scienceModules?.analysis)
+  if (!scienceModules?.datasets || !scienceModules?.analysis || !scienceModules?.astronomy)
     throw Error('SpaceMind scientific analysis modules could not be loaded.');
   runtime.FS.writeFile('/work/spacemind_datasets.py', scienceModules.datasets);
   runtime.FS.writeFile('/work/spacemind_analysis.py', scienceModules.analysis);
+  runtime.FS.writeFile('/work/spacemind_astronomy.py', scienceModules.astronomy);
   await runtime.runPythonAsync(
-    "import sys\nsys.path.insert(0, '/work')\nimport spacemind_datasets, spacemind_analysis",
+    "import sys\nsys.path.insert(0, '/work')\nimport spacemind_datasets, spacemind_analysis, spacemind_astronomy",
   );
   await runtime.runPythonAsync(
     "import matplotlib\nmatplotlib.use('Agg')\nfrom astropy.utils import iers\niers.conf.auto_download = False",
@@ -49,7 +50,7 @@ onmessage = async (e) => {
   outputTruncated = false;
   try {
     if (m.type === 'science-modules') {
-      if (!m.modules || typeof m.modules.datasets !== 'string' || typeof m.modules.analysis !== 'string')
+      if (!m.modules || typeof m.modules.datasets !== 'string' || typeof m.modules.analysis !== 'string' || typeof m.modules.astronomy !== 'string')
         throw Error('Invalid bundled science modules.');
       scienceModules = m.modules;
       return;
