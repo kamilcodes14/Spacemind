@@ -110,6 +110,116 @@ async function invoke(name, body, method = 'POST') {
   return data;
 }
 
+
+async function saveScienceDataset(file) {
+  await ready;
+  const u = await user();
+  if (!(file instanceof File)) fail('Choose a dataset file first.');
+  if (file.size < 1 || file.size > 20 * 1024 * 1024)
+    fail('Dataset files must be between 1 byte and 20 MiB.');
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  if (!['csv', 'json', 'xlsx', 'fits', 'fit'].includes(extension))
+    fail('Supported dataset formats are CSV, JSON, XLSX and FITS.');
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,240}$/.test(file.name))
+    fail('Use a simple filename with letters, numbers, spaces, dots, underscores or hyphens.');
+  const format = extension === 'fit' ? 'fits' : extension;
+  const contentType = ({
+    csv: 'text/csv',
+    json: 'application/json',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    fits: 'application/fits',
+  })[format];
+  const bytes = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const sha256 = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('');
+  const id = crypto.randomUUID();
+  const objectPath = u.id + '/' + id + '.' + format;
+  const storage = client.storage.from('science-datasets');
+  const uploaded = await storage.upload(objectPath, file, { contentType, cacheControl: '3600', upsert: false });
+  if (uploaded.error) fail(uploaded.error.message || 'Dataset upload failed.', 400);
+  const saved = await client.from('science_datasets').insert({
+    id, user_id: u.id, file_name: file.name, format, content_type: contentType,
+    size_bytes: file.size, sha256, object_path: objectPath,
+    inspection: { schema: 'spacemind.dataset-upload.v1', ingestion: 'browser_upload', validation: 'filename_size_and_checksum_only' },
+  }).select('id,file_name,format,size_bytes,sha256,created_at').single();
+  if (saved.error) {
+    await storage.remove([objectPath]);
+    checked(saved);
+  }
+  return saved.data;
+}
+async function listScienceDatasets() {
+  await ready;
+  const u = await user();
+  return checked(await client.from('science_datasets')
+    .select('id,file_name,format,size_bytes,sha256,created_at')
+    .eq('user_id', u.id).order('created_at', { ascending: false }).limit(100));
+}
+async function downloadScienceDataset(id) {
+  await ready;
+  const u = await user();
+  const row = checked(await client.from('science_datasets').select('object_path,file_name,sha256')
+    .eq('id', id).eq('user_id', u.id).single());
+  const result = await client.storage.from('science-datasets').download(row.object_path);
+  if (result.error) fail(result.error.message || 'Dataset download failed.', 400);
+  const digest = await crypto.subtle.digest('SHA-256', await result.data.arrayBuffer());
+  const actual = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join('');
+  if (actual !== row.sha256) fail('Dataset checksum mismatch. The stored file may be corrupted.', 503);
+  return { file: result.data, fileName: row.file_name };
+}
+async function deleteScienceDataset(id) {
+  await ready;
+  const u = await user();
+  const row = checked(await client.from('science_datasets').select('object_path')
+    .eq('id', id).eq('user_id', u.id).single());
+  const removed = await client.storage.from('science-datasets').remove([row.object_path]);
+  if (removed.error) fail('Dataset file could not be removed; its metadata was retained. ' + (removed.error.message || ''), 503);
+  checked(await client.from('science_datasets').delete().eq('id', id).eq('user_id', u.id));
+  return { ok: true };
+}
+
+async function listScienceExperiments(projectId) {
+  await ready;
+  const u = await user();
+  let query = client.from('science_experiments')
+    .select('id,project_id,title,artifact_size_bytes,sha256,manifest,created_at')
+    .eq('user_id', u.id).order('created_at', { ascending: false }).limit(100);
+  if (projectId) query = query.eq('project_id', projectId);
+  return checked(await query);
+}
+async function saveScienceExperiment(projectId, manifest, result) {
+  await ready;
+  const u = await user();
+  if (typeof projectId !== 'string' || !projectId) fail('Choose a research project first.');
+  if (!manifest || typeof manifest !== 'object' || !result || typeof result !== 'object') fail('Experiment manifest and result are required.');
+  const id = crypto.randomUUID();
+  const payload = JSON.stringify({schema:'spacemind.experiment-artifact.v1',manifest,result});
+  const bytes = new TextEncoder().encode(payload);
+  if (bytes.byteLength < 1 || bytes.byteLength > 10 * 1024 * 1024) fail('Experiment artifacts must be under 10 MiB.');
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const sha256 = Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+  const path = u.id + '/' + id + '.json';
+  const uploaded = await client.storage.from('science-artifacts').upload(path,new Blob([bytes],{type:'application/json'}),{contentType:'application/json',upsert:false});
+  if(uploaded.error) fail(uploaded.error.message || 'Experiment artifact upload failed.');
+  const saved = await client.from('science_experiments').insert({
+    id,user_id:u.id,project_id:projectId,title:String(manifest.name || 'Scientific experiment').slice(0,200),
+    artifact_path:path,artifact_size_bytes:bytes.byteLength,sha256,manifest,
+  }).select('id,project_id,title,artifact_size_bytes,sha256,created_at').single();
+  if(saved.error){await client.storage.from('science-artifacts').remove([path]);checked(saved);}
+  return saved.data;
+}
+async function downloadScienceExperiment(id) {
+  await ready;
+  const u=await user();
+  const row=checked(await client.from('science_experiments').select('artifact_path,title,sha256')
+    .eq('id',id).eq('user_id',u.id).single());
+  const result=await client.storage.from('science-artifacts').download(row.artifact_path);
+  if(result.error) fail(result.error.message || 'Experiment artifact download failed.');
+  const digest=await crypto.subtle.digest('SHA-256',await result.data.arrayBuffer());
+  const actual=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+  if(actual!==row.sha256) fail('Experiment artifact checksum mismatch. The stored file may be corrupted.',503);
+  return {file:result.data,fileName:row.title.replace(/[^a-z0-9_-]+/gi,'-')+'.json'};
+}
 async function request(path, options = {}) {
   await ready;
   const method = options.method || 'GET',
@@ -473,7 +583,7 @@ async function request(path, options = {}) {
       allRows('chats', (q) => q.eq('user_id', u.id).order('id')),
       allRows('messages', (q) => q.order('id')),
     ]);
-    const [papers, collections, notes, topics, projects, project_items] =
+    const [papers, collections, notes, topics, projects, project_items, science_datasets, science_experiments] =
       await Promise.all(
         [
           'saved_papers',
@@ -482,6 +592,8 @@ async function request(path, options = {}) {
           'research_topics',
           'research_projects',
           'research_project_items',
+          'science_datasets',
+          'science_experiments',
         ].map((t) => allRows(t, (q) => q.eq('user_id', u.id))),
       );
     return {
@@ -492,6 +604,8 @@ async function request(path, options = {}) {
       topics,
       projects,
       project_items,
+      science_datasets,
+      science_experiments,
       chats: chats.map((c) => ({
         ...c,
         messages: messages.filter((m) => m.chat_id === c.id),
@@ -512,4 +626,4 @@ client.auth.onAuthStateChange((event) => {
       0,
     );
 });
-window.SpaceMindBackend = { request, provider: 'supabase' };
+window.SpaceMindBackend = { request, provider: 'supabase', saveScienceDataset, listScienceDatasets, downloadScienceDataset, deleteScienceDataset, listScienceExperiments, saveScienceExperiment, downloadScienceExperiment };

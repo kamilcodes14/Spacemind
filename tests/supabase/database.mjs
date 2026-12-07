@@ -6,9 +6,9 @@ const db=new PGlite({extensions:{vector}});
 try {
 await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
 alter default privileges in schema public grant execute on functions to anon,authenticated;
-create schema auth; create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}');
+create schema auth; create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]); create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text not null references storage.buckets(id),name text not null); create function storage.foldername(object_name text) returns text[] language sql immutable as $fn$ select case when array_length(parts,1)>1 then parts[1:array_length(parts,1)-1] else ARRAY[]::text[] end from (select string_to_array(object_name,'/') parts) s $fn$; create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}');
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-grant usage on schema public,auth to authenticated,anon,service_role; grant execute on function auth.uid() to authenticated;`);
+grant usage on schema public,auth,storage to authenticated,anon,service_role; grant execute on function auth.uid() to authenticated;`);
 for(const file of (await readdir('supabase/migrations')).sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
 const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222',chat='33333333-3333-4333-8333-333333333333';
 await db.query('insert into auth.users(id) values($1),($2)',[a,b]);

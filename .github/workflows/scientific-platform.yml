@@ -1,0 +1,29 @@
+name: Scientific platform validation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  science-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-science.txt
+            requirements.txt
+      - name: Install scientific and ingestion dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-science.txt
+          python -m pip install "pypdf>=4.2.0" "openpyxl>=3.1.5,<4" pytest
+      - name: Run scientific platform tests
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/test_science_datasets.py tests/test_science_analysis.py tests/test_science_papers.py tests/test_paper_intelligence.py tests/test_research_gaps.py tests/test_science_literature.py tests/test_science_reproducibility.py

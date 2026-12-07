@@ -506,7 +506,7 @@ export async function research(input, history, deps) {
       warnings.push('Some research sources were unavailable.');
     }
     const fresh =
-      /\\b(latest|today|recent|this week|new discovery|current)\\b/i.test(input.question);
+      /\b(latest|today|recent|this week|new discovery|current)\b/i.test(input.question);
     const initialCoverage = evidenceCoverage(query, sources);
     const weakEvidence = !sources.length || initialCoverage.coverage === null || initialCoverage.coverage < 0.55;
     if (input.useWeb === null && (weakEvidence || fresh)) {
