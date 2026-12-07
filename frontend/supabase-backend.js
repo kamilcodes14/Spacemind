@@ -172,9 +172,9 @@ async function deleteScienceDataset(id) {
   const u = await user();
   const row = checked(await client.from('science_datasets').select('object_path')
     .eq('id', id).eq('user_id', u.id).single());
-  checked(await client.from('science_datasets').delete().eq('id', id).eq('user_id', u.id));
   const removed = await client.storage.from('science-datasets').remove([row.object_path]);
-  if (removed.error) fail('Dataset metadata was deleted, but its storage object could not be removed. Contact support with dataset ID ' + id + '.', 503);
+  if (removed.error) fail('Dataset file could not be removed; its metadata was retained. ' + (removed.error.message || ''), 503);
+  checked(await client.from('science_datasets').delete().eq('id', id).eq('user_id', u.id));
   return { ok: true };
 }
 
