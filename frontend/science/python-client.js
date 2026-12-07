@@ -374,12 +374,14 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
       return;
     }
     const file = files[0];
+    const isDataset = /\\.(csv|json|xlsx|fits|fit)$/i.test(file.name);
     if (
       file.size > 64 * 1024 * 1024 ||
+      (isDataset && file.size > 20 * 1024 * 1024) ||
       !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,120}$/.test(file.name)
     ) {
       status.textContent =
-        'Use a simple filename and a file smaller than 64 MB.';
+        'Use a simple filename. Datasets must be 20 MiB or smaller; other Python inputs must be smaller than 64 MB.';
       return;
     }
     send({ type: 'upload', name: file.name, bytes: await file.arrayBuffer() });
