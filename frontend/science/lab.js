@@ -528,7 +528,7 @@ function mountDatasetLibrary(host) {
 export function mountTool(host, input, { live = false, saved = true } = {}) {
   let tool;
   try {
-    tool = input?.kind === 'dataset' ? { kind: 'dataset', params: {} } : validateTool(input);
+    tool = ['dataset', 'research-studio', 'experiment-studio'].includes(input?.kind) ? { kind: input.kind, params: {} } : validateTool(input);
   } catch {
     host.append(
       el(
