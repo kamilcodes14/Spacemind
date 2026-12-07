@@ -159,5 +159,5 @@ test('live web search has a no-key Wikipedia fallback',async()=>{
   const results=await searchWeb('What is the Sun?',{},async requestUrl=>{
     url=requestUrl;return response({query:{pages:{'1':{pageid:3,index:1,title:'Sun',extract:'The Sun is a star.'}}}});
   });
-  assert.match(url,/wikipedia\\.org/);assert.equal(results.length,1);assert.equal(results[0].origin,'web');
+  assert.match(url,/wikipedia\.org/);assert.equal(results.length,1);assert.equal(results[0].origin,'web');
 });
