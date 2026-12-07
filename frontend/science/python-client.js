@@ -43,7 +43,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
       status.textContent = 'Choose a CSV, JSON, XLSX or FITS dataset first.';
       return;
     }
-    if (!/\\.(csv|json|xlsx|fits|fit)$/i.test(file.name)) {
+    if (!/\.(csv|json|xlsx|fits|fit)$/i.test(file.name)) {
       status.textContent = 'Dataset inspection supports CSV, JSON, XLSX and FITS files.';
       return;
     }
