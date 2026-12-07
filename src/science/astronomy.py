@@ -133,9 +133,9 @@ def analyze_spectrum(
         for index in range(1, len(values) - 1):
             local_peak = values[index] >= values[index - 1] and values[index] > values[index + 1]
             local_trough = values[index] <= values[index - 1] and values[index] < values[index + 1]
-            if local_peak and residual[index] >= threshold:
+            if local_peak and residual[index] > threshold:
                 features.append({"index": index, "wavelength": wave[index], "kind": "emission_candidate", "residual": residual[index]})
-            elif local_trough and residual[index] <= -threshold:
+            elif local_trough and residual[index] < -threshold:
                 features.append({"index": index, "wavelength": wave[index], "kind": "absorption_candidate", "residual": residual[index]})
     area = sum((values[i] + values[i + 1]) * (wave[i + 1] - wave[i]) / 2 for i in range(len(wave) - 1))
     result = {
