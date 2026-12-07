@@ -50,7 +50,7 @@ def _request(url: str, *, headers: dict[str, str] | None = None) -> bytes:
 def _clean_text(value: Any, maximum: int = 12_000) -> str:
     if not isinstance(value, str):
         return ""
-    return re.sub(r"\\s+", " ", value).strip()[:maximum]
+    return re.sub(r"\s+", " ", value).strip()[:maximum]
 
 
 def _normalize(provider: str, identifier: str, item: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +86,7 @@ def search_arxiv(query: str, limit: int = 10) -> list[dict[str, Any]]:
         identifier = _clean_text(entry.findtext("a:id", default="", namespaces=ns), 300)
         authors = [x.findtext("a:name", default="", namespaces=ns) for x in entry.findall("a:author", ns)]
         published = entry.findtext("a:published", default="", namespaces=ns)
-        year_match = re.match(r"(\\d{4})", published)
+        year_match = re.match(r"(\d{4})", published)
         result = _normalize("arxiv", identifier, {
             "title": entry.findtext("a:title", default="", namespaces=ns),
             "authors": authors,
