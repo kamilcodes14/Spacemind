@@ -442,11 +442,43 @@ function mountResearchStudio(host) {
 }
 function mountDatasetLibrary(host) {
   const panel = el('section', 'science-card');
-  panel.append(el('p', 'science-note', 'Store CSV, JSON, Excel and FITS source files privately in your SpaceMind account. Upload validation here checks filename, format and size; run scientific parsing and quality checks in the analysis workspace before relying on the data.'));
+  panel.append(el('p', 'science-note', 'Store CSV, JSON, Excel and FITS source files privately. CSV and JSON receive an immediate browser-side quality report; Excel and FITS are retained with checksums for analysis in the Python workspace.'));
   const file = el('input');
   file.type = 'file';
   file.accept = '.csv,.json,.xlsx,.fits,.fit,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/fits';
   file.setAttribute('aria-label', 'Choose a scientific dataset');
+  const analysis = el('div','science-results');
+  const inspect = button('Inspect selected CSV / JSON', async () => {
+    const selected=file.files?.[0];
+    if(!selected){status.textContent='Choose a file to inspect.';return;}
+    if(selected.size>20*1024*1024){status.textContent='File exceeds 20 MiB.';return;}
+    try {
+      let rows=[];
+      if(selected.name.toLowerCase().endsWith('.json')){
+        const parsed=JSON.parse(await selected.text());
+        rows=Array.isArray(parsed)?parsed:(Array.isArray(parsed.data)?parsed.data:null);
+        if(!rows||rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw new Error('JSON must contain an array of row objects (or a data array).');
+      } else if(selected.name.toLowerCase().endsWith('.csv')) {
+        const text=await selected.text();
+        const parseLine=line=>{const out=[];let value='',quoted=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'&&quoted&&line[i+1]==='"'){value+='"';i++;}else if(ch==='"')quoted=!quoted;else if(ch===','&&!quoted){out.push(value);value='';}else value+=ch;}out.push(value);if(quoted)throw new Error('CSV contains an unclosed quoted field.');return out;};
+        const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(line=>line.length);
+        if(!lines.length)throw new Error('CSV is empty.');
+        const headers=parseLine(lines[0]).map(v=>v.trim());
+        if(!headers.length||headers.some(v=>!v)||new Set(headers).size!==headers.length)throw new Error('CSV headers must be non-empty and unique.');
+        if(lines.length>100001||headers.length>500)throw new Error('CSV exceeds the 100,000-row or 500-column inspection limit.');
+        rows=lines.slice(1).map((line,index)=>{const cells=parseLine(line);if(cells.length!==headers.length)throw new Error('Row '+(index+2)+' has '+cells.length+' cells; expected '+headers.length+'.');return Object.fromEntries(headers.map((h,i)=>[h,cells[i]]));});
+      } else throw new Error('Browser inspection currently supports CSV and JSON. XLSX and FITS are saved with checksums; use Python workspace for scientific analysis.');
+      if(rows.length>100000)throw new Error('Dataset exceeds 100,000 rows.');
+      const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))];
+      const report={row_count:rows.length,column_count:keys.length,columns:keys.map(key=>{
+        const values=rows.map(r=>r[key]),present=values.filter(v=>v!==null&&v!==undefined&&String(v).trim()!=='');
+        const numeric=present.map(v=>Number(v)).filter(Number.isFinite);
+        return {name:key,missing:values.length-present.length,numeric_count:numeric.length,mean:numeric.length?numeric.reduce((s,v)=>s+v,0)/numeric.length:null,minimum:numeric.length?Math.min(...numeric):null,maximum:numeric.length?Math.max(...numeric):null};
+      })};
+      analysis.replaceChildren(el('h4',null,'Dataset quality and numeric summary'),el('pre','science-json',JSON.stringify(report,null,2)),button('Download inspection report',()=>download(report,'spacemind-dataset-inspection.json')));
+      status.textContent='Inspected '+rows.length+' rows and '+keys.length+' columns. This is a basic quality summary, not domain-specific validation.';
+    } catch(error){analysis.replaceChildren(el('p','error',error.message));}
+  });
   const status = el('p', 'science-status', 'Choose a dataset to save it to your private library.');
   status.setAttribute('role', 'status');
   const list = el('div');
@@ -488,7 +520,7 @@ function mountDatasetLibrary(host) {
       status.textContent = error.message || 'Dataset upload failed.';
     } finally { save.disabled = false; }
   }, true);
-  panel.append(file, save, status, button('Refresh library', () => refresh().catch(e => { status.textContent = e.message; })), list);
+  panel.append(file, inspect, save, status, analysis, button('Refresh library', () => refresh().catch(e => { status.textContent = e.message; })), list);
   host.append(panel);
   refresh().catch(e => { status.textContent = e.message; });
 }
