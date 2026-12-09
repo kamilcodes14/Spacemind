@@ -18,17 +18,43 @@ text through that account's RLS. It does not read other users' chats. Evaluation
 are retained for audit; delete them through the test account when no longer needed.
 The deployed account is rate-limited to 30 research requests per hour; observed provider
 and application quota responses may impose a lower effective rate. The runner checkpoints
-after every question. The resumable workflow processes one question per hourly run, restores
-the latest matching GitHub Actions checkpoint artifact, and retries failed cases on later
-runs. It refuses to combine checkpoints when dataset, rubric or deployed backend revision
-differs. A backend deployment change starts a fresh baseline. Interrupted or partial captures
-remain incomplete and must not be presented as a 50-question baseline. Checkpoint artifacts contain prompts, model answers and cited excerpts, so the workflow
-encrypts the checkpoint JSON using AES-256-GCM with a key derived from the dedicated
-evaluation account password via scrypt. The password must be at least 16 characters.
-Only the encrypted checkpoint is uploaded; the readable report remains a temporary runner
-file and is uploaded separately only if the repository is private. Keep repository Actions
-and artifact access restricted to trusted collaborators and delete artifacts according to
-the project's retention policy. The workflow retains encrypted checkpoints for 90 days.
+after every question. The resumable workflow processes questions per run (default 1;
+`EVAL_MAX_QUESTIONS` may raise the batch up to 5), restores the latest matching GitHub
+Actions checkpoint artifact, and retries failed cases on later runs. It refuses to combine
+checkpoints when dataset, rubric or deployed backend revision differs. A backend
+deployment change starts a fresh baseline. Interrupted or partial captures remain
+incomplete and must not be presented as a 50-question baseline.
+
+Checkpoint artifacts contain prompts, model answers and cited excerpts, so the workflow
+encrypts the checkpoint JSON with AES-256-GCM.
+
+**Checkpoint encryption (v2):**
+- New checkpoints use a dedicated repository secret `EVAL_CHECKPOINT_KEY`: exactly 64
+  hexadecimal characters (32 random bytes). Generate with `openssl rand -hex 32`.
+- Format prefix: `spacemind-evaluation-checkpoint-v2:`.
+- Legacy v1 checkpoints (password-derived via scrypt from `EVAL_PASSWORD`, ≥16 characters)
+  remain decryptable for resume during migration; new writes are always v2.
+- Plaintext is never written to the resumable checkpoint path. Local diagnostic reports
+  under `evals/reports/` are runner-temporary and are not the recovery artifact.
+- Encryption configuration is validated **before** any live research request.
+- Corrupt or undecryptable checkpoints fail the run; they are not silently discarded.
+- Writes use a temporary file and atomic rename. A question is only treated as safely
+  saved for resume after encrypted persistence succeeds.
+
+`EVAL_PASSWORD` remains required for Supabase evaluation-account authentication only.
+`EVAL_BACKEND_REVISION` must identify the **deployed** research function version and/or
+bundle hash observed in production (not merely an arbitrary git commit SHA). Changing the
+deployed backend without updating this secret starts a clean baseline.
+
+**Schedule vs batch size:** The protocol default is one question per run. The hourly
+workflow may set `EVAL_MAX_QUESTIONS` up to 5 so a 50-question baseline can finish under
+the account's ~30 research requests per hour (about 10 successful hourly runs). Manual
+`workflow_dispatch` uses the same path. Concurrent runs are serialized via the workflow
+concurrency group.
+
+Only the encrypted checkpoint is uploaded as the resumable artifact. Keep repository
+Actions and artifact access restricted to trusted collaborators. Artifacts are retained
+for 90 days.
 
 Exit 2 means captured but awaiting review; exit 1 means preflight/runtime failure.
 Reports include UTC execution date, source revision, dataset hash, modes, captured
