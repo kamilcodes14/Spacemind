@@ -52,9 +52,22 @@ the account's ~30 research requests per hour (about 10 successful hourly runs). 
 `workflow_dispatch` uses the same path. Concurrent runs are serialized via the workflow
 concurrency group.
 
-Only the encrypted checkpoint is uploaded as the resumable artifact. Keep repository
-Actions and artifact access restricted to trusted collaborators. Artifacts are retained
-for 90 days.
+Only the encrypted checkpoint is uploaded as the resumable artifact.
+
+**Artifact restoration and recovery:**
+- Scheduled and `workflow_dispatch` runs both download the newest non-expired
+  `evaluation-checkpoint` artifact from a prior **completed** workflow run on `main`.
+- If no artifact is found (first run, all expired after 90 days, or the prior run failed
+  before upload), the runner starts a **fresh baseline**. Progress is not invented.
+- Operators recovering from a missing/expired artifact should: (1) confirm
+  `EVAL_CHECKPOINT_KEY` and `EVAL_BACKEND_REVISION` are still correct, (2) re-dispatch the
+  workflow, (3) accept recapture of any questions not present in a still-valid artifact.
+- Do not paste decrypted report JSON into the repository. Decrypt offline with
+  `EVAL_CHECKPOINT_KEY` (v2) or a long `EVAL_PASSWORD` (v1 only) using
+  `scripts/decrypt-evaluation-checkpoint.mjs`.
+
+Keep repository Actions and artifact access restricted to trusted collaborators. Artifacts
+are retained for 90 days.
 
 Exit 2 means captured but awaiting review; exit 1 means preflight/runtime failure.
 Reports include UTC execution date, source revision, dataset hash, modes, captured
