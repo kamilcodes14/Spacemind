@@ -33,15 +33,17 @@ The official 50-question dataset is structurally well-formed: 50 unique IDs, req
 | Comparison | `scripts/compare-evaluations.mjs` | Rejects mismatched dataset/rubric/backend revision |
 | Status note | `docs/EVALUATION.md` | Confirms no completed 50-question live quality baseline yet exists |
 
-Numerical gold values were recomputed independently:
+Numerical gold values were recomputed with **independent** closed-form equations (implemented inside `tests/evals/dataset-structure.test.mjs`, without importing `frontend/science/orbits.js`):
 
 ```
-T = 2π √(a³/μ), a = R + h
-Δv_Hohmann = |v_t1 − v1| + |v2 − v_t2|
+T = 2π √(a³/μ), a = R + h          → period in minutes
+Δv_Hohmann = |v_t1 − v1| + |v2 − v_t2|  → total |Δv| in km/s
 μ = 398600.4418 km³/s², R = 6378.137 km
 ```
 
-All 20 numeric reference values match the closed-form results to machine precision (within stated absolute tolerances of 0.02 min / 0.002 km/s). The offline regression in `evaluate.mjs` is therefore correct for the two-body model it claims to test.
+All 20 numeric reference values match these independent results within the stated absolute tolerances (0.02 min / 0.002 km/s). Exact unit strings are also asserted (`minutes` for period, `km/s` for hohmann). The offline regression in the existing `evaluate.mjs` (which does import production orbits.js) is consistent with the independent check but is not used as the sole verification in the structural test.
+
+**Dataset content SHA-256** (pinned in the structural test): `4effd17657c8acfcae9811f9742869882e2707c1565e4c55049142fb84ddf30e`
 
 ## 3. Coverage analysis
 
@@ -184,17 +186,20 @@ All concept and challenge items already allow citation_support scoring. For any 
 
 ## 7. Automated structural validation tests
 
-A new test file is supplied under `tests/evals/dataset-structure.test.mjs` (see accompanying commit). It asserts:
+A structural test is supplied under `tests/evals/dataset-structure.test.mjs` and is included in `npm test` via the existing `tests/evals/*.test.mjs` glob. It asserts:
 
 - Exactly 50 unique question IDs.  
 - Required top-level fields: id, question, gold_answer, category, mode, rubric.  
 - All six rubric dimensions present for every case.  
 - Numerical cases contain numeric object with kind, value, unit, tolerance and sufficient inputs (altitude or start/end).  
+- **Exact unit strings**: `minutes` for period, `km/s` for hohmann.  
+- **Independent closed-form numerical check** (no import of production `orbits.js`).  
 - No two cases share identical question text.  
 - Categories are restricted to the known set.  
-- Offline numerical regression continues to pass against closed-form two-body results (existing check in evaluate.mjs is retained and not weakened).
+- Dataset content SHA-256 is pinned so accidental fixture edits fail the test.  
+- Known Hohmann symmetry pairs are recorded (they remain DUPLICATE in the audit classification).
 
-Invalid or incomplete fixtures are rejected. Existing assertions are not relaxed.
+Invalid or incomplete fixtures are rejected. Existing assertions in `evaluate.mjs` are not relaxed or removed.
 
 ## 8. Unresolved items requiring human / expert review
 
@@ -228,7 +233,7 @@ Invalid or incomplete fixtures are rejected. Existing assertions are not relaxed
   },
   "duplicate_ids": ["transfer-2000-1000", "transfer-35786-400"],
   "redundant_period_ids": ["orbit-600", "orbit-800", "orbit-1000", "orbit-2000", "orbit-5000", "orbit-10000"],
-  "numerical_verification": "all 20 closed-form values match independently recomputed two-body results within stated tolerances",
+  "numerical_verification": "all 20 values match independent closed-form equations in dataset-structure.test.mjs (no production orbits.js import); exact units asserted; content SHA-256 4effd17657c8acfcae9811f9742869882e2707c1565e4c55049142fb84ddf30e",
   "protocol_compliance": "EVALUATION_PROTOCOL.md requirements for independent review, quote+locator, entailment, and no self-grading are sound and must be preserved",
   "production_code_modified": false,
   "validity_engine_modified": false,
