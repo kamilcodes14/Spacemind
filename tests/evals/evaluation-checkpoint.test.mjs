@@ -118,3 +118,22 @@ test('readEncryptedCheckpoint does not silently discard corrupt files', async ()
     await rm(dir, {recursive: true, force: true});
   }
 });
+
+test('failed atomic write does not replace an existing valid checkpoint', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sm-ckpt-atom-'));
+  const path = join(dir, 'latest-report.json');
+  try {
+    await writeEncryptedCheckpoint(path, {n: 1}, V2_KEY);
+    const before = await readFile(path, 'utf8');
+    const blocker = join(dir, 'blocker');
+    await writeFile(blocker, 'not-a-directory');
+    await assert.rejects(
+      () => writeEncryptedCheckpoint(join(blocker, 'child.json'), {n: 2}, V2_KEY),
+      /ENOTDIR|EEXIST|ENOENT/,
+    );
+    assert.equal(await readFile(path, 'utf8'), before);
+    assert.deepEqual(await readEncryptedCheckpoint(path, {checkpointKey: V2_KEY_HEX}), {n: 1});
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
+});
