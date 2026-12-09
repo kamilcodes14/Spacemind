@@ -51,7 +51,7 @@ jobs:
             core.setOutput('run_id', '');
             core.info('No previous checkpoint artifact found; starting a fresh baseline.');
 
-      - name: Restore encrypted-or-private checkpoint artifact
+      - name: Restore encrypted checkpoint artifact
         if: steps.checkpoint.outputs.run_id != ''
         uses: actions/download-artifact@v4
         with:
@@ -67,7 +67,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Capture one live answer and save checkpoint
+      - name: Capture live answers and save encrypted checkpoint
         run: npm run eval:live
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -75,10 +75,13 @@ jobs:
           EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
           EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
           EVAL_BACKEND_REVISION: ${{ secrets.EVAL_BACKEND_REVISION }}
+          EVAL_CHECKPOINT_KEY: ${{ secrets.EVAL_CHECKPOINT_KEY }}
+          # Up to 5 questions per hourly run under the ~30/hour account quota.
+          # Protocol default is 1; this setting finishes a 50-case baseline in ~10 hours.
           EVAL_MAX_QUESTIONS: "5"
           EVAL_CHECKPOINT_PATH: evals/checkpoint/latest-report.json
 
-      - name: Upload resumable checkpoint
+      - name: Upload resumable encrypted checkpoint
         if: always() && hashFiles('evals/checkpoint/latest-report.json') != ''
         uses: actions/upload-artifact@v4
         with:
