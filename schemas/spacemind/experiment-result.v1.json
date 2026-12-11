@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.experiment-result.v1",
+  "type": "object",
+  "required": ["schema", "result", "provenance", "reproducibility_sha256"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "spacemind.experiment-result.v1"},
+    "result": {"type": "object"},
+    "provenance": {
+      "type": "object",
+      "required": ["manifest", "engine"],
+      "properties": {
+        "manifest": {"type": "object"},
+        "input_checksums": {"type": "object"},
+        "used_datasets": {"type": "object"},
+        "engine": {"type": "string", "minLength": 1},
+        "runtime": {"type": "object"},
+        "result": {"type": "object"}
+      }
+    },
+    "reproducibility_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  }
+}

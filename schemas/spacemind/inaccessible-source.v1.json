@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.inaccessible-source.v1",
+  "type": "object",
+  "required": ["schema", "retrieval_status", "failure_reason", "content_fabricated"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "spacemind.inaccessible-source.v1"},
+    "retrieval_status": {
+      "type": "string",
+      "enum": [
+        "provider_failure",
+        "not_found",
+        "paywalled",
+        "forbidden",
+        "timeout",
+        "unsupported_format",
+        "empty_full_text",
+        "empty_pdf_extraction",
+        "missing_metadata"
+      ]
+    },
+    "failure_reason": {"type": "string", "minLength": 1},
+    "content_fabricated": {"const": false},
+    "access_category": {
+      "type": "string",
+      "enum": [
+        "provider_or_network_failure",
+        "inaccessible_full_text",
+        "empty_pdf_extraction",
+        "missing_metadata"
+      ]
+    }
+  }
+}

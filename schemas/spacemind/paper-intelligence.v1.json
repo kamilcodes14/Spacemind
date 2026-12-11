@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.paper-intelligence.v1",
+  "type": "object",
+  "required": ["schema", "metadata", "evidence", "validation"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "spacemind.paper-intelligence.v1"},
+    "metadata": {
+      "type": "object",
+      "required": ["title", "authors"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1},
+        "authors": {"type": "array", "items": {"type": "string"}},
+        "doi": {"type": ["string", "null"]},
+        "abstract": {"type": ["string", "null"]}
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["page_number", "quote"],
+        "properties": {
+          "page_number": {"type": "integer", "minimum": 1},
+          "quote": {"type": "string", "minLength": 8},
+          "section": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "validation": {
+      "type": "object",
+      "required": ["schema_valid", "scientifically_verified"],
+      "properties": {
+        "schema_valid": {"type": "boolean"},
+        "scientifically_verified": {"const": false},
+        "evidence_span_count": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.experiment-bundle.v1",
+  "type": "object",
+  "required": ["schema", "manifest", "result", "dataset_checksums", "software", "bundle_sha256"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "spacemind.experiment-bundle.v1"},
+    "manifest": {
+      "type": "object",
+      "required": ["schema", "name", "operation", "inputs"],
+      "properties": {
+        "schema": {"const": "spacemind.experiment-manifest.v1"},
+        "name": {"type": "string", "minLength": 1},
+        "operation": {
+          "enum": ["descriptive_statistics", "pearson_correlation", "ordinary_least_squares"]
+        },
+        "inputs": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "required": ["dataset_id", "sha256"],
+            "properties": {
+              "dataset_id": {"type": "string", "minLength": 1},
+              "sha256": {"type": "string", "minLength": 64, "maxLength": 64}
+            }
+          }
+        },
+        "parameters": {"type": "object"}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["schema", "reproducibility_sha256"],
+      "properties": {
+        "schema": {"const": "spacemind.experiment-result.v1"},
+        "result": {"type": "object"},
+        "provenance": {"type": "object"},
+        "reproducibility_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+        "limitations": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "dataset_checksums": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"type": "string", "minLength": 64, "maxLength": 64}
+    },
+    "software": {"type": "object"},
+    "bundle_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  }
+}

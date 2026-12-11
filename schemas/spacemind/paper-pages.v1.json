@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.paper-pages.v1",
+  "type": "object",
+  "required": ["schema", "sha256", "page_count", "pages"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "spacemind.paper-pages.v1"},
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    "page_count": {"type": "integer", "minimum": 1},
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["page_number", "text", "extraction_status"],
+        "properties": {
+          "page_number": {"type": "integer", "minimum": 1},
+          "text": {"type": "string"},
+          "extraction_status": {
+            "type": "string",
+            "enum": ["extracted", "no_text", "extraction_error"]
+          },
+          "character_count": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}
