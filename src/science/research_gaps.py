@@ -2,6 +2,7 @@
 
 This module does not decide novelty. It organizes explicit author statements
 and limitation-derived or comparative hypotheses with traceable evidence.
+Schema validity is not scientific verification.
 """
 from __future__ import annotations
 
@@ -30,11 +31,7 @@ def assess_search_coverage(
     min_sources: int = 2,
     min_queries: int = 1,
 ) -> dict[str, Any]:
-    """Derive search coverage status only from recorded search metadata.
-
-    Never labels novelty. Distinguishes insufficient search coverage from
-    a corpus that is merely limited but documented.
-    """
+    """Derive search coverage status only from recorded search metadata."""
     if not isinstance(searched_sources, list):
         raise ResearchGapValidationError("searched_sources must be a list.")
     if not isinstance(queries, list):
@@ -168,6 +165,19 @@ def build_gap_report(
         questions = candidate.get("suggested_questions", [])
         if not isinstance(questions, list) or len(questions) > 20 or any(not isinstance(q, str) for q in questions):
             raise ResearchGapValidationError("suggested_questions must be an array of at most 20 strings.")
+
+        classification_basis = candidate.get("classification_basis", "evidence_backed")
+        if classification_basis not in {"evidence_backed", "tentative_inference"}:
+            raise ResearchGapValidationError(
+                f"Candidate {index + 1} classification_basis must be evidence_backed or tentative_inference."
+            )
+        if classification_basis == "evidence_backed" and not checked:
+            raise ResearchGapValidationError(
+                f"Candidate {index + 1} marked evidence_backed but has no resolved evidence references."
+            )
+        if gap_type == "emerging_opportunity" and classification_basis != "tentative_inference":
+            classification_basis = "tentative_inference"
+
         validated.append({
             "description": description.strip(),
             "type": gap_type,
@@ -175,7 +185,9 @@ def build_gap_report(
             "evidence": checked,
             "contradictory_evidence": checked_contradictions,
             "suggested_questions": questions,
+            "classification_basis": classification_basis,
             "status": "candidate_not_confirmed_novelty",
+            "scientifically_verified": False,
         })
 
     coverage = assess_search_coverage(
@@ -208,5 +220,6 @@ def build_gap_report(
             "Evidence strength describes support in this collected corpus, not objective novelty.",
             "Interpretation must be reviewed by a domain expert before treating a candidate as a research direction.",
             "coverage_assessment distinguishes insufficient search documentation from evidence-supported candidates; it never confirms novelty.",
+            "Passing schema validation does not mean a classification is scientifically verified.",
         ],
     }
