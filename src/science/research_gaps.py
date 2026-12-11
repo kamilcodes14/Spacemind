@@ -1,12 +1,30 @@
 """Evidence-first candidate research-gap classification.
 
-This module does not decide novelty. It organizes explicit author statements
-and limitation-derived or comparative hypotheses with traceable evidence.
-Schema validity is not scientific verification.
+This module does not decide novelty. Schema validity is not scientific verification.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
+
+_STOP = {
+    "a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "with", "by",
+    "is", "are", "was", "were", "be", "been", "this", "that", "these", "those",
+    "we", "our", "their", "from", "as", "at", "it", "its",
+}
+
+
+def _tokens(text: str) -> set[str]:
+    return {t for t in re.findall(r"[a-z0-9]+", text.casefold()) if t not in _STOP and len(t) > 2}
+
+
+def _quote_supports_description(description: str, quote: str) -> bool:
+    """Conservative overlap check; unrelated paper quotes cannot support a gap claim."""
+    dt, qt = _tokens(description), _tokens(quote)
+    if not dt or not qt:
+        return False
+    need = 1 if len(dt) <= 4 else max(1, len(dt) // 4)
+    return len(dt & qt) >= need
 
 
 class ResearchGapValidationError(ValueError):
@@ -31,7 +49,6 @@ def assess_search_coverage(
     min_sources: int = 2,
     min_queries: int = 1,
 ) -> dict[str, Any]:
-    """Derive search coverage status only from recorded search metadata."""
     if not isinstance(searched_sources, list):
         raise ResearchGapValidationError("searched_sources must be a list.")
     if not isinstance(queries, list):
@@ -75,7 +92,6 @@ def build_gap_report(
     queries: list[str],
     inaccessible_sources: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Validate an evidence-backed candidate gap report from normalized inputs."""
     if not isinstance(topic, str) or not topic.strip() or len(topic) > 500:
         raise ResearchGapValidationError("A research topic between 1 and 500 characters is required.")
     if not isinstance(papers, list) or len(papers) > 500:
@@ -138,6 +154,11 @@ def build_gap_report(
                 for item in valid_evidence
             ):
                 raise ResearchGapValidationError("Candidate evidence must exactly match a stored paper evidence span.")
+            if not _quote_supports_description(description, quote):
+                raise ResearchGapValidationError(
+                    "Evidence quote is unrelated to the proposed gap description; "
+                    "a valid paper quote cannot support an unrelated gap claim."
+                )
             checked.append({"paper_id": paper_id, "page_number": page_number, "quote": quote})
         contradictions = candidate.get("contradictory_evidence", [])
         if not isinstance(contradictions, list):
@@ -166,17 +187,20 @@ def build_gap_report(
         if not isinstance(questions, list) or len(questions) > 20 or any(not isinstance(q, str) for q in questions):
             raise ResearchGapValidationError("suggested_questions must be an array of at most 20 strings.")
 
-        classification_basis = candidate.get("classification_basis", "evidence_backed")
-        if classification_basis not in {"evidence_backed", "tentative_inference"}:
+        requested_basis = candidate.get("classification_basis")
+        if requested_basis is not None and requested_basis not in {"evidence_backed", "tentative_inference"}:
             raise ResearchGapValidationError(
                 f"Candidate {index + 1} classification_basis must be evidence_backed or tentative_inference."
             )
-        if classification_basis == "evidence_backed" and not checked:
-            raise ResearchGapValidationError(
-                f"Candidate {index + 1} marked evidence_backed but has no resolved evidence references."
-            )
-        if gap_type == "emerging_opportunity" and classification_basis != "tentative_inference":
+        if gap_type == "explicit_author_gap" and checked:
+            classification_basis = requested_basis or "evidence_backed"
+        else:
             classification_basis = "tentative_inference"
+            if requested_basis == "evidence_backed" and gap_type != "explicit_author_gap":
+                raise ResearchGapValidationError(
+                    f"Candidate {index + 1}: only explicit_author_gap may be classified evidence_backed; "
+                    f"{gap_type} must use tentative_inference."
+                )
 
         validated.append({
             "description": description.strip(),
@@ -219,7 +243,7 @@ def build_gap_report(
             "The report is limited to the recorded queries, sources, accessible papers and extraction coverage.",
             "Evidence strength describes support in this collected corpus, not objective novelty.",
             "Interpretation must be reviewed by a domain expert before treating a candidate as a research direction.",
-            "coverage_assessment distinguishes insufficient search documentation from evidence-supported candidates; it never confirms novelty.",
             "Passing schema validation does not mean a classification is scientifically verified.",
+            "Only explicit_author_gap with related source quotes may be evidence_backed; other types are tentative_inference.",
         ],
     }
