@@ -85,6 +85,17 @@ class ExperimentBundleTests(unittest.TestCase):
         with self.assertRaises(ExperimentError):
             export_experiment_bundle(self.manifest, result, dataset_checksums={"source": "c" * 64})
 
+    def test_bundle_detects_input_drift(self):
+        from src.science.reproducibility import export_experiment_bundle, load_experiment_bundle
+        result = run_experiment(self.manifest, {"source": self.dataset})
+        bundle = export_experiment_bundle(self.manifest, result)
+        loaded = load_experiment_bundle(bundle, current_dataset_checksums={"source": "a" * 64})
+        self.assertTrue(loaded["input_drift_checked"])
+        with self.assertRaises(ExperimentError):
+            load_experiment_bundle(bundle, current_dataset_checksums={"source": "d" * 64})
+        with self.assertRaises(ExperimentError):
+            load_experiment_bundle(bundle, current_dataset_checksums={})
+
 
 if __name__ == "__main__":
     unittest.main()
