@@ -21,6 +21,53 @@ ALLOWED_TYPES = {
 ALLOWED_STRENGTH = {"low", "moderate", "strong"}
 
 
+def assess_search_coverage(
+    *,
+    searched_sources: list[str],
+    queries: list[str],
+    inaccessible_sources: list[str] | None = None,
+    papers_considered: int = 0,
+    min_sources: int = 2,
+    min_queries: int = 1,
+) -> dict[str, Any]:
+    """Derive search coverage status only from recorded search metadata.
+
+    Never labels novelty. Distinguishes insufficient search coverage from
+    a corpus that is merely limited but documented.
+    """
+    if not isinstance(searched_sources, list):
+        raise ResearchGapValidationError("searched_sources must be a list.")
+    if not isinstance(queries, list):
+        raise ResearchGapValidationError("queries must be a list.")
+    sources = sorted({s for s in searched_sources if isinstance(s, str) and s.strip()})
+    qs = [q for q in queries if isinstance(q, str) and q.strip()]
+    inaccessible = inaccessible_sources or []
+    if not isinstance(inaccessible, list):
+        raise ResearchGapValidationError("inaccessible_sources must be a list.")
+    reasons = []
+    if len(sources) < min_sources:
+        reasons.append(f"Fewer than {min_sources} distinct searched sources were recorded.")
+    if len(qs) < min_queries:
+        reasons.append(f"Fewer than {min_queries} search queries were recorded.")
+    if papers_considered < 1:
+        reasons.append("No accessible papers were considered.")
+    if reasons:
+        status = "insufficient_search"
+    elif inaccessible:
+        status = "limited_by_inaccessible_sources"
+    else:
+        status = "documented_search"
+    return {
+        "status": status,
+        "searched_source_count": len(sources),
+        "query_count": len(qs),
+        "inaccessible_source_count": len(inaccessible),
+        "papers_considered": papers_considered,
+        "reasons": reasons,
+        "note": "Coverage assessment describes search documentation only; it does not confirm scientific novelty.",
+    }
+
+
 def build_gap_report(
     topic: str,
     papers: list[dict[str, Any]],
@@ -131,6 +178,18 @@ def build_gap_report(
             "status": "candidate_not_confirmed_novelty",
         })
 
+    coverage = assess_search_coverage(
+        searched_sources=searched_sources,
+        queries=queries,
+        inaccessible_sources=inaccessible_sources or [],
+        papers_considered=len(paper_by_id),
+    )
+    for item in validated:
+        if coverage["status"] == "insufficient_search":
+            item["coverage_context"] = "insufficient_search"
+        else:
+            item["coverage_context"] = "evidence_supported_candidate"
+
     return {
         "schema": "spacemind.research-gap-report.v1",
         "topic": topic.strip(),
@@ -141,11 +200,13 @@ def build_gap_report(
             "inaccessible_sources": inaccessible_sources or [],
             "papers_considered": len(paper_by_id),
         },
+        "coverage_assessment": coverage,
         "candidates": validated,
         "limitations": [
             "A candidate gap is not proof that no prior work exists.",
             "The report is limited to the recorded queries, sources, accessible papers and extraction coverage.",
             "Evidence strength describes support in this collected corpus, not objective novelty.",
             "Interpretation must be reviewed by a domain expert before treating a candidate as a research direction.",
+            "coverage_assessment distinguishes insufficient search documentation from evidence-supported candidates; it never confirms novelty.",
         ],
     }
