@@ -5,10 +5,20 @@
   "required": ["schema", "name", "operation", "inputs"],
   "properties": {
     "schema": {"const": "spacemind.experiment-manifest.v1"},
-    "name": {"type": "string"},
-    "operation": {
-      "enum": ["descriptive_statistics", "pearson_correlation", "ordinary_least_squares"]
+    "name": {"type": "string", "minLength": 1, "maxLength": 200},
+    "operation": {"enum": ["descriptive_statistics", "pearson_correlation", "ordinary_least_squares"]},
+    "inputs": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["dataset_id", "sha256"],
+        "properties": {
+          "dataset_id": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "minLength": 64, "maxLength": 64}
+        }
+      }
     },
-    "inputs": {"type": "object", "minProperties": 1}
+    "parameters": {"type": "object"}
   }
 }
