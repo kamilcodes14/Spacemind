@@ -61,6 +61,17 @@ def validate_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _require_declared_alias(alias: Any, declared: dict[str, dict[str, Any]], field: str) -> str:
+    if not isinstance(alias, str) or not alias:
+        raise ExperimentError(f"Parameter {field} must name a dataset alias declared in the manifest inputs.")
+    if alias not in declared:
+        raise ExperimentError(
+            f"Parameter {field}={alias!r} is not declared in the experiment manifest inputs; "
+            "undeclared datasets cannot be analysed."
+        )
+    return alias
+
+
 def run_experiment(manifest: dict[str, Any], datasets: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Run a deterministic allow-listed operation on pre-inspected numeric columns."""
     spec = validate_manifest(manifest)
@@ -77,26 +88,40 @@ def run_experiment(manifest: dict[str, Any], datasets: dict[str, dict[str, Any]]
 
     params = spec["parameters"]
     op = spec["operation"]
+    used_aliases: list[str] = []
     if op == "descriptive_statistics":
-        alias = params.get("dataset", next(iter(spec["inputs"])))
+        default_alias = next(iter(spec["inputs"]))
+        alias = _require_declared_alias(params.get("dataset", default_alias), spec["inputs"], "dataset")
+        used_aliases = [alias]
         column = params.get("column")
         values = datasets[alias]["columns"].get(column) if isinstance(column, str) else None
         result = descriptive_statistics(values)
     elif op in {"pearson_correlation", "ordinary_least_squares"}:
-        left_alias = params.get("x_dataset", next(iter(spec["inputs"])))
-        right_alias = params.get("y_dataset", next(iter(spec["inputs"])))
+        default_alias = next(iter(spec["inputs"]))
+        left_alias = _require_declared_alias(params.get("x_dataset", default_alias), spec["inputs"], "x_dataset")
+        right_alias = _require_declared_alias(params.get("y_dataset", default_alias), spec["inputs"], "y_dataset")
+        used_aliases = list(dict.fromkeys([left_alias, right_alias]))
         x_col, y_col = params.get("x_column"), params.get("y_column")
-        x = datasets[left_alias]["columns"].get(x_col) if left_alias in datasets and isinstance(x_col, str) else None
-        y = datasets[right_alias]["columns"].get(y_col) if right_alias in datasets and isinstance(y_col, str) else None
+        x = datasets[left_alias]["columns"].get(x_col) if isinstance(x_col, str) else None
+        y = datasets[right_alias]["columns"].get(y_col) if isinstance(y_col, str) else None
         if op == "pearson_correlation":
             result = {"pearson_r": pearson_correlation(x, y)}
         else:
             result = ordinary_least_squares(x, y)
     else:
         raise ExperimentError("Unsupported experiment operation.")
+
+    used_checksums = {
+        alias: {
+            "dataset_id": spec["inputs"][alias]["dataset_id"],
+            "sha256": spec["inputs"][alias]["sha256"],
+        }
+        for alias in used_aliases
+    }
     provenance = {
         "manifest": spec,
-        "input_checksums": {key: ref["sha256"] for key, ref in sorted(spec["inputs"].items())},
+        "input_checksums": {alias: meta["sha256"] for alias, meta in sorted(used_checksums.items())},
+        "used_datasets": used_checksums,
         "runtime": {"python": platform.python_version()},
         "engine": "spacemind-allowlisted-science-v1",
         "result": result,
@@ -110,6 +135,7 @@ def run_experiment(manifest: dict[str, Any], datasets: dict[str, dict[str, Any]]
             "Only built-in deterministic analysis operations are executable; arbitrary code is never run.",
             "The result records the Python runtime but does not capture a complete OS/container image.",
             "The caller must retain the referenced source files and manifest to reproduce the run.",
+            "Only dataset aliases declared in the manifest and selected by operation parameters are analysed.",
         ],
     }
 
