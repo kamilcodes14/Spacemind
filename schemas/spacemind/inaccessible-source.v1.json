@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.inaccessible-source.v1",
+  "type": "object",
+  "required": ["schema", "retrieval_status", "failure_reason", "content_fabricated"],
+  "properties": {
+    "schema": {"const": "spacemind.inaccessible-source.v1"},
+    "content_fabricated": {"const": false},
+    "access_category": {"type": "string"}
+  }
+}

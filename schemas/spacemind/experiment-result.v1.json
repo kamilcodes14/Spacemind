@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.experiment-result.v1",
+  "type": "object",
+  "required": ["schema", "result", "provenance", "reproducibility_sha256"],
+  "properties": {
+    "schema": {"const": "spacemind.experiment-result.v1"},
+    "reproducibility_sha256": {"type": "string", "minLength": 64, "maxLength": 64}
+  }
+}

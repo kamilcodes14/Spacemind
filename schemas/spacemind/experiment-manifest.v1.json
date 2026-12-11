@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.experiment-manifest.v1",
+  "type": "object",
+  "required": ["schema", "name", "operation", "inputs"],
+  "properties": {
+    "schema": {"const": "spacemind.experiment-manifest.v1"},
+    "name": {"type": "string"},
+    "operation": {
+      "enum": ["descriptive_statistics", "pearson_correlation", "ordinary_least_squares"]
+    },
+    "inputs": {"type": "object", "minProperties": 1}
+  }
+}

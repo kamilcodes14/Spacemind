@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.research-gap-report.v1",
+  "type": "object",
+  "required": ["schema", "topic", "search", "candidates", "limitations"],
+  "properties": {
+    "schema": {"const": "spacemind.research-gap-report.v1"},
+    "topic": {"type": "string"},
+    "search": {"type": "object"},
+    "coverage_assessment": {"type": "object"},
+    "candidates": {"type": "array"}
+  }
+}

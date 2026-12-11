@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.paper-intelligence.v1",
+  "type": "object",
+  "required": ["schema", "metadata", "evidence", "validation"],
+  "properties": {
+    "schema": {"const": "spacemind.paper-intelligence.v1"},
+    "metadata": {"type": "object", "required": ["title", "authors"]},
+    "evidence": {"type": "array"},
+    "validation": {"type": "object"}
+  }
+}

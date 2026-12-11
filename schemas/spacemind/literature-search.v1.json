@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.literature-search.v1",
+  "type": "object",
+  "required": ["schema", "query", "papers", "providers_requested"],
+  "properties": {
+    "schema": {"const": "spacemind.literature-search.v1"},
+    "query": {"type": "string"},
+    "papers": {"type": "array"},
+    "providers_requested": {"type": "array"},
+    "providers_failed": {"type": "array"}
+  }
+}
