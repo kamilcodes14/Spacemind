@@ -83,7 +83,8 @@ def run_experiment(manifest: dict[str, Any], datasets: dict[str, dict[str, Any]]
         values = datasets[alias]["columns"].get(column) if isinstance(column, str) else None
         result = descriptive_statistics(values)
     elif op in {"pearson_correlation", "ordinary_least_squares"}:
-        left_alias, right_alias = params.get("x_dataset", next(iter(spec["inputs"]))), params.get("y_dataset", next(iter(spec["inputs"])))
+        left_alias = params.get("x_dataset", next(iter(spec["inputs"])))
+        right_alias = params.get("y_dataset", next(iter(spec["inputs"])))
         x_col, y_col = params.get("x_column"), params.get("y_column")
         x = datasets[left_alias]["columns"].get(x_col) if left_alias in datasets and isinstance(x_col, str) else None
         y = datasets[right_alias]["columns"].get(y_col) if right_alias in datasets and isinstance(y_col, str) else None
@@ -127,7 +128,9 @@ def compare_experiment_results(left: dict[str, Any], right: dict[str, Any]) -> d
         "same_result": _canonical(a.get("result")) == _canonical(b.get("result")),
         "left_reproducibility_sha256": left.get("reproducibility_sha256"),
         "right_reproducibility_sha256": right.get("reproducibility_sha256"),
-        "limitations": ["This compares recorded metadata and numerical outputs; it is not an independent scientific replication."],
+        "limitations": [
+            "This compares recorded metadata and numerical outputs; it is not an independent scientific replication."
+        ],
     }
 
 
@@ -138,11 +141,7 @@ def export_experiment_bundle(
     dataset_checksums: dict[str, str] | None = None,
     software: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Serialize a self-contained experiment bundle for export and recovery.
-
-    The bundle records the validated manifest, result, input checksums, and
-    software metadata. It does not embed dataset payloads or executable code.
-    """
+    """Serialize a self-contained experiment bundle for export and recovery."""
     spec = validate_manifest(manifest)
     if not isinstance(result, dict) or result.get("schema") != "spacemind.experiment-result.v1":
         raise ExperimentError("A validated experiment result is required for export.")
@@ -210,8 +209,12 @@ def export_experiment_bundle(
     return bundle
 
 
-def load_experiment_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
-    """Validate and load an exported experiment bundle; reject corruption."""
+def load_experiment_bundle(
+    bundle: dict[str, Any],
+    *,
+    current_dataset_checksums: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Validate and load an exported experiment bundle; reject corruption and input drift."""
     if not isinstance(bundle, dict) or bundle.get("schema") != BUNDLE_SCHEMA:
         raise ExperimentError("A supported SpaceMind experiment bundle is required.")
     manifest = bundle.get("manifest")
@@ -250,6 +253,20 @@ def load_experiment_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
             raise ExperimentError("Bundle contains an invalid dataset checksum.")
 
+    if current_dataset_checksums is not None:
+        if not isinstance(current_dataset_checksums, dict):
+            raise ExperimentError("current_dataset_checksums must be a mapping of alias to SHA-256.")
+        for key, ref in spec["inputs"].items():
+            current = current_dataset_checksums.get(key)
+            if current is None:
+                raise ExperimentError(f"Current checksum missing for input {key!r}; cannot verify input drift.")
+            if not isinstance(current, str) or len(current) != 64 or any(c not in "0123456789abcdef" for c in current):
+                raise ExperimentError(f"Current checksum for input {key!r} is not a valid lowercase SHA-256.")
+            if current != ref["sha256"]:
+                raise ExperimentError(
+                    f"Input dataset checksum drift detected for {key!r}; refusing to load bundle."
+                )
+
     return {
         "schema": BUNDLE_SCHEMA,
         "manifest": spec,
@@ -258,4 +275,5 @@ def load_experiment_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
         "software": software,
         "bundle_sha256": recorded,
         "limitations": bundle.get("limitations", []),
+        "input_drift_checked": current_dataset_checksums is not None,
     }
