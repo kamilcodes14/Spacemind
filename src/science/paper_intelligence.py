@@ -2,6 +2,7 @@
 
 LLM/provider orchestration is deliberately outside this module. It validates
 structured output and requires source spans to refer to extracted page records.
+Schema validity is not scientific verification.
 """
 from __future__ import annotations
 
@@ -94,16 +95,71 @@ def validate_extraction(payload: dict[str, Any], extracted_pages: list[dict[str,
                 raise PaperSchemaError("Evidence character offsets do not match the quoted text.")
         evidence.append(asdict(EvidenceSpan(page, section, quote, start, end)))
 
+    claim_fields = ("methods", "findings", "conclusions", "limitations", "objectives", "research_questions")
+    claim_support: list[dict[str, Any]] = []
+    unsupported: list[str] = []
+    claim_evidence = payload.get("claim_evidence", {})
+    if claim_evidence is None:
+        claim_evidence = {}
+    if not isinstance(claim_evidence, dict):
+        raise PaperSchemaError("claim_evidence must be an object mapping field names to evidence indices.")
+
+    for field in claim_fields:
+        claims = structured.get(field, [])
+        if not claims:
+            continue
+        indices = claim_evidence.get(field)
+        if indices is None:
+            if field in ("findings", "conclusions", "methods") and not evidence:
+                unsupported.append(f"{field}: claims present but no evidence spans were provided.")
+                continue
+            if field in ("findings", "conclusions", "methods"):
+                if not isinstance(indices, list) or not indices:
+                    unsupported.append(
+                        f"{field}: each substantive claim set must list supporting evidence indices in claim_evidence."
+                    )
+                    continue
+        if indices is None:
+            continue
+        if not isinstance(indices, list) or not indices:
+            unsupported.append(f"{field}: claim_evidence must be a non-empty list of evidence indices.")
+            continue
+        for idx in indices:
+            if not isinstance(idx, int) or idx < 0 or idx >= len(evidence):
+                raise PaperSchemaError(f"claim_evidence.{field} references invalid evidence index {idx!r}.")
+        claim_support.append({
+            "field": field,
+            "claim_count": len(claims),
+            "evidence_indices": indices,
+            "supported": True,
+        })
+
+    if unsupported:
+        raise PaperSchemaError("Unsupported claims without traceable evidence: " + "; ".join(unsupported))
+
     return {
         "schema": "spacemind.paper-intelligence.v1",
         "metadata": {"title": title, "authors": authors, "doi": doi, "abstract": abstract},
         **structured,
         "evidence": evidence,
+        "claim_support": claim_support,
         "validation": {
             "schema_valid": True,
             "evidence_span_count": len(evidence),
-            "note": "Evidence quotes were checked against extracted page text; this does not verify the scientific interpretation.",
+            "claims_have_evidence_refs": len(unsupported) == 0,
+            "scientifically_verified": False,
+            "note": (
+                "Evidence quotes were checked against extracted page text and claim fields "
+                "reference those spans. Schema validity and quote presence do not constitute "
+                "scientific verification of methods, findings, or conclusions."
+            ),
         },
+        "limitations": [
+            "Text extraction is not OCR; scanned image-only pages may yield no usable evidence.",
+            "Tables, equations, and figure text are not reconstructed.",
+            "Matching a quote on a page does not validate the scientific interpretation of a claim.",
+            "This record is not a peer-reviewed assessment of correctness.",
+        ],
     }
 
 
