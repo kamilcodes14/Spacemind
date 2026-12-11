@@ -3,6 +3,7 @@
   "$id": "spacemind.research-gap-report.v1",
   "type": "object",
   "required": ["schema", "topic", "search", "candidates", "limitations"],
+  "additionalProperties": true,
   "properties": {
     "schema": {"const": "spacemind.research-gap-report.v1"},
     "topic": {"type": "string", "minLength": 1},
@@ -11,7 +12,7 @@
       "required": ["searched_sources", "search_date", "queries"],
       "properties": {
         "searched_sources": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-        "search_date": {"type": "string"},
+        "search_date": {"type": "string", "minLength": 1},
         "queries": {"type": "array", "items": {"type": "string"}, "minItems": 1},
         "inaccessible_sources": {"type": "array", "items": {"type": "string"}},
         "papers_considered": {"type": "integer", "minimum": 0}
@@ -20,7 +21,9 @@
     "coverage_assessment": {
       "type": "object",
       "properties": {
-        "status": {"enum": ["insufficient_search", "limited_by_inaccessible_sources", "documented_search"]}
+        "status": {
+          "enum": ["insufficient_search", "limited_by_inaccessible_sources", "documented_search"]
+        }
       }
     },
     "candidates": {
@@ -30,7 +33,14 @@
         "required": ["description", "type", "evidence_strength", "evidence", "status"],
         "properties": {
           "description": {"type": "string", "minLength": 1},
-          "type": {"enum": ["explicit_author_gap", "limitation_derived", "literature_comparison", "emerging_opportunity"]},
+          "type": {
+            "enum": [
+              "explicit_author_gap",
+              "limitation_derived",
+              "literature_comparison",
+              "emerging_opportunity"
+            ]
+          },
           "evidence_strength": {"enum": ["low", "moderate", "strong"]},
           "classification_basis": {"enum": ["evidence_backed", "tentative_inference"]},
           "status": {"const": "candidate_not_confirmed_novelty"},
@@ -42,7 +52,7 @@
               "type": "object",
               "required": ["paper_id", "page_number", "quote"],
               "properties": {
-                "paper_id": {"type": "string"},
+                "paper_id": {"type": "string", "minLength": 1},
                 "page_number": {"type": "integer"},
                 "quote": {"type": "string", "minLength": 8}
               }
