@@ -14,6 +14,7 @@ from .analysis import descriptive_statistics, ordinary_least_squares, pearson_co
 
 SCHEMA = "spacemind.experiment-manifest.v1"
 OPERATIONS = {"descriptive_statistics", "pearson_correlation", "ordinary_least_squares"}
+BUNDLE_SCHEMA = "spacemind.experiment-bundle.v1"
 
 
 class ExperimentError(ValueError):
@@ -127,4 +128,134 @@ def compare_experiment_results(left: dict[str, Any], right: dict[str, Any]) -> d
         "left_reproducibility_sha256": left.get("reproducibility_sha256"),
         "right_reproducibility_sha256": right.get("reproducibility_sha256"),
         "limitations": ["This compares recorded metadata and numerical outputs; it is not an independent scientific replication."],
+    }
+
+
+def export_experiment_bundle(
+    manifest: dict[str, Any],
+    result: dict[str, Any],
+    *,
+    dataset_checksums: dict[str, str] | None = None,
+    software: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Serialize a self-contained experiment bundle for export and recovery.
+
+    The bundle records the validated manifest, result, input checksums, and
+    software metadata. It does not embed dataset payloads or executable code.
+    """
+    spec = validate_manifest(manifest)
+    if not isinstance(result, dict) or result.get("schema") != "spacemind.experiment-result.v1":
+        raise ExperimentError("A validated experiment result is required for export.")
+    if not isinstance(result.get("reproducibility_sha256"), str) or len(result["reproducibility_sha256"]) != 64:
+        raise ExperimentError("Result is missing a reproducibility SHA-256.")
+    prov = result.get("provenance")
+    if not isinstance(prov, dict):
+        raise ExperimentError("Result provenance is required for export.")
+    if _canonical(prov.get("manifest")) != _canonical(spec):
+        raise ExperimentError("Result provenance manifest does not match the export manifest.")
+
+    checksums = dataset_checksums or {
+        key: ref["sha256"] for key, ref in sorted(spec["inputs"].items())
+    }
+    if not isinstance(checksums, dict) or not checksums:
+        raise ExperimentError("Dataset checksums are required in the bundle.")
+    for key, value in checksums.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ExperimentError("Dataset checksums must map names to SHA-256 hex strings.")
+        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+            raise ExperimentError("Every dataset checksum must be a lowercase SHA-256 hex digest.")
+    for key, ref in spec["inputs"].items():
+        if checksums.get(key) != ref["sha256"]:
+            raise ExperimentError("Bundle dataset checksums do not match the manifest inputs.")
+
+    software_meta = {
+        "python": platform.python_version(),
+        "engine": "spacemind-allowlisted-science-v1",
+        "platform": platform.platform(),
+    }
+    if software:
+        if not isinstance(software, dict) or len(software) > 50:
+            raise ExperimentError("Software metadata must be an object with at most 50 fields.")
+        for k, v in software.items():
+            if not isinstance(k, str):
+                raise ExperimentError("Software metadata keys must be strings.")
+            if not isinstance(v, (str, int, float, bool)) and v is not None:
+                raise ExperimentError("Software metadata values must be JSON scalars.")
+            software_meta[k] = v
+
+    bundle = {
+        "schema": BUNDLE_SCHEMA,
+        "manifest": spec,
+        "result": {
+            "schema": result["schema"],
+            "result": result["result"],
+            "provenance": prov,
+            "reproducibility_sha256": result["reproducibility_sha256"],
+            "limitations": result.get("limitations", []),
+        },
+        "dataset_checksums": dict(sorted(checksums.items())),
+        "software": software_meta,
+        "limitations": [
+            "The bundle does not embed dataset bytes; matching SHA-256 inputs must be supplied to re-run.",
+            "Only allow-listed deterministic operations are reproducible through this engine.",
+            "Software metadata is incomplete relative to a full container or OS image.",
+        ],
+    }
+    bundle["bundle_sha256"] = hashlib.sha256(_canonical({
+        "manifest": bundle["manifest"],
+        "result": bundle["result"],
+        "dataset_checksums": bundle["dataset_checksums"],
+        "software": bundle["software"],
+    })).hexdigest()
+    return bundle
+
+
+def load_experiment_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Validate and load an exported experiment bundle; reject corruption."""
+    if not isinstance(bundle, dict) or bundle.get("schema") != BUNDLE_SCHEMA:
+        raise ExperimentError("A supported SpaceMind experiment bundle is required.")
+    manifest = bundle.get("manifest")
+    result = bundle.get("result")
+    checksums = bundle.get("dataset_checksums")
+    software = bundle.get("software")
+    recorded = bundle.get("bundle_sha256")
+    if not isinstance(recorded, str) or len(recorded) != 64:
+        raise ExperimentError("Bundle is missing bundle_sha256.")
+    if not isinstance(checksums, dict) or not checksums:
+        raise ExperimentError("Bundle dataset checksums are required.")
+    if not isinstance(software, dict):
+        raise ExperimentError("Bundle software metadata is required.")
+
+    expected = hashlib.sha256(_canonical({
+        "manifest": manifest,
+        "result": result,
+        "dataset_checksums": dict(sorted(checksums.items())) if isinstance(checksums, dict) else checksums,
+        "software": software,
+    })).hexdigest()
+    if recorded != expected:
+        raise ExperimentError("Bundle checksum mismatch; refusing to load corrupted or tampered bundle.")
+
+    spec = validate_manifest(manifest if isinstance(manifest, dict) else {})
+    if not isinstance(result, dict) or result.get("schema") != "spacemind.experiment-result.v1":
+        raise ExperimentError("Bundle result is invalid.")
+    if not isinstance(result.get("reproducibility_sha256"), str):
+        raise ExperimentError("Bundle result is missing reproducibility_sha256.")
+    prov = result.get("provenance")
+    if not isinstance(prov, dict) or _canonical(prov.get("manifest")) != _canonical(spec):
+        raise ExperimentError("Bundle result provenance does not match its manifest.")
+    for key, ref in spec["inputs"].items():
+        if checksums.get(key) != ref["sha256"]:
+            raise ExperimentError("Bundle dataset checksums do not match the manifest.")
+    for key, value in checksums.items():
+        if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+            raise ExperimentError("Bundle contains an invalid dataset checksum.")
+
+    return {
+        "schema": BUNDLE_SCHEMA,
+        "manifest": spec,
+        "result": result,
+        "dataset_checksums": dict(sorted(checksums.items())),
+        "software": software,
+        "bundle_sha256": recorded,
+        "limitations": bundle.get("limitations", []),
     }
