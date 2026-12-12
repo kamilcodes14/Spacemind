@@ -381,7 +381,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
       return;
     }
     const file = files[0];
-    const isDataset = /\\.(csv|json|xlsx|fits|fit)$/i.test(file.name);
+    const isDataset = /\.(csv|json|xlsx|fits|fit)$/i.test(file.name);
     if (
       file.size > 64 * 1024 * 1024 ||
       (isDataset && file.size > 20 * 1024 * 1024) ||
