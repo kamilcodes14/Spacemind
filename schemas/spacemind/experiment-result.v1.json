@@ -19,7 +19,12 @@
         "result": {"type": "object"}
       }
     },
-    "reproducibility_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    "reproducibility_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "limitations": {"type": "array", "items": {"type": "string"}}
   }
 }

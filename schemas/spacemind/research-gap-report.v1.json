@@ -30,7 +30,15 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["description", "type", "evidence_strength", "evidence", "status"],
+        "required": [
+          "description",
+          "type",
+          "evidence_strength",
+          "evidence",
+          "status",
+          "classification_basis",
+          "scientifically_verified"
+        ],
         "properties": {
           "description": {"type": "string", "minLength": 1},
           "type": {

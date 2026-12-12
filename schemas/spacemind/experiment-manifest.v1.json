@@ -18,7 +18,12 @@
         "required": ["dataset_id", "sha256"],
         "properties": {
           "dataset_id": {"type": "string", "minLength": 1},
-          "sha256": {"type": "string", "minLength": 64, "maxLength": 64}
+          "sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          }
         }
       }
     },

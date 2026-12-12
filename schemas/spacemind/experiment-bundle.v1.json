@@ -23,7 +23,12 @@
             "required": ["dataset_id", "sha256"],
             "properties": {
               "dataset_id": {"type": "string", "minLength": 1},
-              "sha256": {"type": "string", "minLength": 64, "maxLength": 64}
+              "sha256": {
+                "type": "string",
+                "minLength": 64,
+                "maxLength": 64,
+                "pattern": "^[0-9a-f]{64}$"
+              }
             }
           }
         },
@@ -37,17 +42,32 @@
         "schema": {"const": "spacemind.experiment-result.v1"},
         "result": {"type": "object"},
         "provenance": {"type": "object"},
-        "reproducibility_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+        "reproducibility_sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
         "limitations": {"type": "array", "items": {"type": "string"}}
       }
     },
     "dataset_checksums": {
       "type": "object",
       "minProperties": 1,
-      "additionalProperties": {"type": "string", "minLength": 64, "maxLength": 64}
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 64,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}$"
+      }
     },
     "software": {"type": "object"},
-    "bundle_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    "bundle_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "limitations": {"type": "array", "items": {"type": "string"}}
   }
 }

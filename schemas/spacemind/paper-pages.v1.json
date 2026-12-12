@@ -6,7 +6,12 @@
   "additionalProperties": true,
   "properties": {
     "schema": {"const": "spacemind.paper-pages.v1"},
-    "sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    "sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "page_count": {"type": "integer", "minimum": 1},
     "pages": {
       "type": "array",
