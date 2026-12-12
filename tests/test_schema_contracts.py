@@ -1,8 +1,7 @@
 """Validate representative and nested payloads against SpaceMind JSON Schema fixtures.
 
 Prefer the jsonschema package (Draft 2020-12). If unavailable, a *limited* minimal
-validator covers const/required/enum/type only — it is NOT equivalent to full JSON Schema
-validation (no $ref, unevaluatedProperties, format, etc.).
+validator covers const/required/enum/type only — it is NOT equivalent to full JSON Schema.
 """
 from __future__ import annotations
 
@@ -53,6 +52,10 @@ except ImportError:
             raise AssertionError(f"const mismatch: {payload!r} != {schema['const']!r}")
         if "enum" in schema and payload not in schema["enum"]:
             raise AssertionError(f"enum mismatch: {payload!r}")
+        if "pattern" in schema and isinstance(payload, str):
+            import re
+            if not re.fullmatch(schema["pattern"], payload):
+                raise AssertionError(f"pattern mismatch for {payload!r}")
         t = schema.get("type")
         if t == "string":
             assert isinstance(payload, str)
@@ -195,7 +198,9 @@ def test_research_gap_nested_candidates():
         "description": "x",
         "type": "explicit_author_gap",
         "evidence_strength": "moderate",
+        "classification_basis": "evidence_backed",
         "status": "confirmed_novelty",
+        "scientifically_verified": False,
         "evidence": [{"paper_id": "p1", "page_number": 1, "quote": "enough text here"}],
     }]
     _expect_invalid(schema, bad)
@@ -223,3 +228,63 @@ def test_literature_search_nested_papers():
     }
     _validate(schema, good)
     _expect_invalid(schema, {**good, "papers": [{"provider": "arxiv"}]})
+
+
+def test_sha256_fields_reject_non_hex():
+    schema = _load("experiment-result.v1.json")
+    good = {
+        "schema": "spacemind.experiment-result.v1",
+        "result": {"slope": 1.0},
+        "provenance": {"manifest": {}, "engine": "spacemind-allowlisted-science-v1"},
+        "reproducibility_sha256": "b" * 64,
+    }
+    _validate(schema, good)
+    _expect_invalid(schema, {**good, "reproducibility_sha256": "B" * 64})
+    _expect_invalid(schema, {**good, "reproducibility_sha256": "g" * 64})
+    _expect_invalid(schema, {**good, "reproducibility_sha256": "ab"})
+
+    pages = _load("paper-pages.v1.json")
+    page_good = {
+        "schema": "spacemind.paper-pages.v1",
+        "sha256": "a" * 64,
+        "page_count": 1,
+        "pages": [{"page_number": 1, "text": "hello", "extraction_status": "extracted"}],
+    }
+    _validate(pages, page_good)
+    _expect_invalid(pages, {**page_good, "sha256": "not-a-hash"})
+
+
+def test_gap_candidate_requires_classification_basis_and_not_verified():
+    schema = _load("research-gap-report.v1.json")
+    good = {
+        "schema": "spacemind.research-gap-report.v1",
+        "topic": "T",
+        "search": {"searched_sources": ["arXiv"], "search_date": "2026-12-12", "queries": ["q"]},
+        "candidates": [{
+            "description": "Need larger samples",
+            "type": "explicit_author_gap",
+            "evidence_strength": "moderate",
+            "classification_basis": "evidence_backed",
+            "status": "candidate_not_confirmed_novelty",
+            "scientifically_verified": False,
+            "evidence": [{"paper_id": "p1", "page_number": 1, "quote": "Future work on samples"}],
+        }],
+        "limitations": ["not novelty"],
+    }
+    _validate(schema, good)
+    missing = {
+        **good,
+        "candidates": [{
+            "description": "Need larger samples",
+            "type": "explicit_author_gap",
+            "evidence_strength": "moderate",
+            "status": "candidate_not_confirmed_novelty",
+            "evidence": [{"paper_id": "p1", "page_number": 1, "quote": "Future work on samples"}],
+        }],
+    }
+    _expect_invalid(schema, missing)
+    verified_true = {
+        **good,
+        "candidates": [{**good["candidates"][0], "scientifically_verified": True}],
+    }
+    _expect_invalid(schema, verified_true)
