@@ -131,12 +131,16 @@ none has an independent human review. Their latency figures are descriptive only
 quality score or baseline. The older capture used research Edge Function v15; the currently
 observed deployment is v35, so those eight answers must not be mixed into a new v35 baseline.
 
-**The 50-question deployed evaluation is still incomplete; no quality score is available.**
-The 30 November 2026 GitHub Actions attempt captured 8 of 50 real Auto-mode answers, then
-was cancelled during its quota wait. All eight requests succeeded and were persisted, but
-none has an independent human review. Their latency figures are descriptive only, not a
-quality score or baseline. The older capture used research Edge Function v15; the currently
-observed deployment is v35, so those eight answers must not be mixed into a new v35 baseline.
+**Latest live-evaluation status (12 December 2026): still blocked; no new answers captured.**
+The latest scheduled run, [49015257904](https://github.com/kamilcodes14/Spacemind/actions/runs/49015257904),
+successfully found the checkpoint and installed dependencies, but the **Capture one live answer and save checkpoint** step failed. Checkpoint restoration and artifact upload were skipped.
+The preceding scheduled attempt, [48923599912](https://github.com/kamilcodes14/Spacemind/actions/runs/48923599912),
+also failed. No later successful live capture is recorded in the repository's Actions history.
+The failure logs do not establish the underlying cause, so this README does not speculate.
+
+The resumable evaluator's latest recorded branch validation
+([run 47699400798](https://github.com/kamilcodes14/Spacemind/actions/runs/47699400798))
+passed npm run check but failed npm test; evaluation, DB tests and build were skipped.
 
 A resumable evaluator is being prepared on the
 [test/resumable-50-question-evaluation branch](https://github.com/kamilcodes14/Spacemind/tree/test/resumable-50-question-evaluation).
