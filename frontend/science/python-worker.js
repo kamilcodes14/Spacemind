@@ -13,10 +13,27 @@ const emit = (type, text) => {
   }
   postMessage({ type, text });
 };
-async function initialize() {
-  if (runtime) return runtime;
-  importScripts('https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.js');
-  runtime = await loadPyodide({
+let initializing;
+function initialize() {
+  // Cache the in-flight promise and clear it on failure so a failed package load
+  // or module import is retried from scratch instead of leaving a half-built runtime.
+  if (runtime) return Promise.resolve(runtime);
+  initializing ||= startRuntime().then(
+    (ready) => {
+      runtime = ready;
+      return ready;
+    },
+    (error) => {
+      initializing = undefined;
+      throw error;
+    },
+  );
+  return initializing;
+}
+async function startRuntime() {
+  if (typeof loadPyodide !== 'function')
+    importScripts('https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.js');
+  const runtime = await loadPyodide({
     indexURL: 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/',
     stdout: (s) => emit('stdout', s),
     stderr: (s) => emit('stderr', s),
