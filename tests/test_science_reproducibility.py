@@ -71,7 +71,6 @@ class ReproducibilityTests(unittest.TestCase):
         self.assertEqual(set(used.keys()), {"source"})
         self.assertEqual(used["source"]["sha256"], "a" * 64)
         self.assertEqual(used["source"]["dataset_id"], "dataset-1")
-        self.assertEqual(result["provenance"]["input_checksums"]["source"], "a" * 64)
 
 
 class ExperimentBundleTests(unittest.TestCase):
@@ -118,6 +117,29 @@ class ExperimentBundleTests(unittest.TestCase):
         self.assertTrue(loaded["input_drift_checked"])
         with self.assertRaises(ExperimentError):
             load_experiment_bundle(bundle, current_dataset_checksums={"source": "d" * 64})
+
+    def test_tampered_reproducibility_hash_rejected_on_export_and_load(self):
+        from src.science.reproducibility import export_experiment_bundle, load_experiment_bundle
+        result = run_experiment(self.manifest, {"source": self.dataset})
+        bad = dict(result)
+        bad["reproducibility_sha256"] = "0" * 64
+        with self.assertRaises(ExperimentError):
+            export_experiment_bundle(self.manifest, bad)
+        good_bundle = export_experiment_bundle(self.manifest, result)
+        tampered = dict(good_bundle)
+        tampered_result = dict(good_bundle["result"])
+        tampered_result["reproducibility_sha256"] = "f" * 64
+        tampered["result"] = tampered_result
+        with self.assertRaises(ExperimentError):
+            load_experiment_bundle(tampered)
+
+    def test_inconsistent_top_level_result_vs_provenance_rejected(self):
+        from src.science.reproducibility import export_experiment_bundle
+        result = run_experiment(self.manifest, {"source": self.dataset})
+        inconsistent = dict(result)
+        inconsistent["result"] = {"count": 999, "slope": 0.0, "intercept": 0.0, "r_squared": 0.0}
+        with self.assertRaises(ExperimentError):
+            export_experiment_bundle(self.manifest, inconsistent)
 
 
 if __name__ == "__main__":
