@@ -28,6 +28,33 @@ def _canonical(value: Any) -> bytes:
         raise ExperimentError("Experiment inputs and outputs must be finite JSON-compatible values.") from exc
 
 
+def _is_sha256_hex(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def _verify_result_integrity(result: dict[str, Any]) -> None:
+    """Recompute reproducibility_sha256 and ensure top-level result matches provenance."""
+    if not isinstance(result, dict) or result.get("schema") != "spacemind.experiment-result.v1":
+        raise ExperimentError("A validated experiment result is required.")
+    prov = result.get("provenance")
+    if not isinstance(prov, dict):
+        raise ExperimentError("Result provenance is required.")
+    recorded = result.get("reproducibility_sha256")
+    if not _is_sha256_hex(recorded):
+        raise ExperimentError("Result is missing a valid reproducibility SHA-256.")
+    expected = hashlib.sha256(_canonical(prov)).hexdigest()
+    if recorded != expected:
+        raise ExperimentError(
+            "Result reproducibility_sha256 does not match canonical provenance; refusing integrity failure."
+        )
+    if "result" not in prov:
+        raise ExperimentError("Provenance must record the result used to compute the integrity hash.")
+    if _canonical(result.get("result")) != _canonical(prov.get("result")):
+        raise ExperimentError(
+            "Top-level result does not match the result recorded in provenance; refusing inconsistency."
+        )
+
+
 def validate_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA:
         raise ExperimentError("A supported SpaceMind experiment manifest is required.")
@@ -44,7 +71,7 @@ def validate_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(key, str) or not isinstance(value, dict):
             raise ExperimentError("Input references must be named objects.")
         checksum = value.get("sha256")
-        if not isinstance(checksum, str) or len(checksum) != 64 or any(c not in "0123456789abcdef" for c in checksum):
+        if not _is_sha256_hex(checksum):
             raise ExperimentError("Every input must include a lowercase SHA-256 checksum.")
         if not isinstance(value.get("dataset_id"), str) or not value["dataset_id"]:
             raise ExperimentError("Every input must include a dataset ID.")
@@ -169,13 +196,8 @@ def export_experiment_bundle(
 ) -> dict[str, Any]:
     """Serialize a self-contained experiment bundle for export and recovery."""
     spec = validate_manifest(manifest)
-    if not isinstance(result, dict) or result.get("schema") != "spacemind.experiment-result.v1":
-        raise ExperimentError("A validated experiment result is required for export.")
-    if not isinstance(result.get("reproducibility_sha256"), str) or len(result["reproducibility_sha256"]) != 64:
-        raise ExperimentError("Result is missing a reproducibility SHA-256.")
-    prov = result.get("provenance")
-    if not isinstance(prov, dict):
-        raise ExperimentError("Result provenance is required for export.")
+    _verify_result_integrity(result)
+    prov = result["provenance"]
     if _canonical(prov.get("manifest")) != _canonical(spec):
         raise ExperimentError("Result provenance manifest does not match the export manifest.")
 
@@ -185,10 +207,8 @@ def export_experiment_bundle(
     if not isinstance(checksums, dict) or not checksums:
         raise ExperimentError("Dataset checksums are required in the bundle.")
     for key, value in checksums.items():
-        if not isinstance(key, str) or not isinstance(value, str):
-            raise ExperimentError("Dataset checksums must map names to SHA-256 hex strings.")
-        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
-            raise ExperimentError("Every dataset checksum must be a lowercase SHA-256 hex digest.")
+        if not isinstance(key, str) or not _is_sha256_hex(value):
+            raise ExperimentError("Dataset checksums must map names to lowercase SHA-256 hex strings.")
     for key, ref in spec["inputs"].items():
         if checksums.get(key) != ref["sha256"]:
             raise ExperimentError("Bundle dataset checksums do not match the manifest inputs.")
@@ -248,8 +268,8 @@ def load_experiment_bundle(
     checksums = bundle.get("dataset_checksums")
     software = bundle.get("software")
     recorded = bundle.get("bundle_sha256")
-    if not isinstance(recorded, str) or len(recorded) != 64:
-        raise ExperimentError("Bundle is missing bundle_sha256.")
+    if not _is_sha256_hex(recorded):
+        raise ExperimentError("Bundle is missing a valid bundle_sha256.")
     if not isinstance(checksums, dict) or not checksums:
         raise ExperimentError("Bundle dataset checksums are required.")
     if not isinstance(software, dict):
@@ -267,16 +287,15 @@ def load_experiment_bundle(
     spec = validate_manifest(manifest if isinstance(manifest, dict) else {})
     if not isinstance(result, dict) or result.get("schema") != "spacemind.experiment-result.v1":
         raise ExperimentError("Bundle result is invalid.")
-    if not isinstance(result.get("reproducibility_sha256"), str):
-        raise ExperimentError("Bundle result is missing reproducibility_sha256.")
-    prov = result.get("provenance")
-    if not isinstance(prov, dict) or _canonical(prov.get("manifest")) != _canonical(spec):
+    _verify_result_integrity(result)
+    prov = result["provenance"]
+    if _canonical(prov.get("manifest")) != _canonical(spec):
         raise ExperimentError("Bundle result provenance does not match its manifest.")
     for key, ref in spec["inputs"].items():
         if checksums.get(key) != ref["sha256"]:
             raise ExperimentError("Bundle dataset checksums do not match the manifest.")
     for key, value in checksums.items():
-        if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+        if not _is_sha256_hex(value):
             raise ExperimentError("Bundle contains an invalid dataset checksum.")
 
     if current_dataset_checksums is not None:
@@ -286,7 +305,7 @@ def load_experiment_bundle(
             current = current_dataset_checksums.get(key)
             if current is None:
                 raise ExperimentError(f"Current checksum missing for input {key!r}; cannot verify input drift.")
-            if not isinstance(current, str) or len(current) != 64 or any(c not in "0123456789abcdef" for c in current):
+            if not _is_sha256_hex(current):
                 raise ExperimentError(f"Current checksum for input {key!r} is not a valid lowercase SHA-256.")
             if current != ref["sha256"]:
                 raise ExperimentError(
