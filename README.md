@@ -8,7 +8,7 @@
 | Hosted research and excerpt checks | implemented-not-measured for general answer accuracy | [Latest historical acceptance](docs/history/REMAINING_PHASES_2026-10-25.md) |
 | Retrieval benchmark | implemented-not-measured; examples have no gold labels | [Dataset card](benchmarks/retrieval/DATASET_CARD.md), [tests](tests/evals/retrieval-benchmark.test.mjs) |
 | Numeric catalogue labels | implemented-not-measured; mocked checks only | [Scope and limits](docs/CATALOGUE_VERIFIER.md), [tests](tests/supabase/catalogue.test.mjs) |
-| Completed live 50-answer evaluation / before-after quality scores | not done | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md) |
+| 50-question evaluation | **Question-set validation complete** (user review + independent numerical/structural checks); live-answer benchmark remains incomplete — 8/50 historical v15 captures, 0/50 live answers independently graded, fresh v35 baseline still pending | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md), [progress details](#research-quality-evaluation-status) |
 | Signed-in/browser acceptance | measured for specific execution, export, persistence and provider paths; incomplete overall | [29 October evidence and remaining gates](validation/browser-2026-10-29/README.md) |
 
 A private space-research workspace with sign-in, saved chats, cited research, settings, and an animated universe. No premium tier.
@@ -60,7 +60,7 @@ python scripts/validate-observational.py
 
 The fetch step requires network access to MAST, Gaia ESA TAP, the NASA Exoplanet Archive and JPL Horizons. The validation script checks SHA-256 hashes, invokes the current Mission Lab recipe/orbit code through Node.js, executes the generated Python recipes, and writes derived outputs under `validation/observational/`. See the case study for exact environment and reproducibility caveats.
 
-**Scientific integrity:** these are three targeted software/data checks, not peer-reviewed discoveries or a general astronomy accuracy score. The TrES-2 b recovered period passes a deliberately broad 0.005-day check but differs from the catalogue period by more than its quoted uncertainty. Gaia magnitude agreement validates formula implementation, not catalogue accuracy. The lunar comparison validates same-epoch element conversion, not future two-body propagation. The separate 50-question deployed AI research evaluation remains unfinished.
+**Scientific integrity:** these are three targeted software/data checks, not peer-reviewed discoveries or a general astronomy accuracy score. The TrES-2 b recovered period passes a deliberately broad 0.005-day check but differs from the catalogue period by more than its quoted uncertainty. Gaia magnitude agreement validates formula implementation, not catalogue accuracy. The lunar comparison validates same-epoch element conversion, not future two-body propagation. The separate 50-question deployed AI answer evaluation remains unfinished; its question set has now been reviewed and independently validated.
 
 ## Architecture
 
@@ -117,24 +117,39 @@ The original Python/Chroma ingestion and local Ollama/Groq research workflow is 
 
 ## Research-quality evaluation status
 
-**The 50-question deployed evaluation is still incomplete; no quality score is available.**
-The 30 November 2026 GitHub Actions attempt captured 8 of 50 real Auto-mode answers, then
-was cancelled during its quota wait. All eight requests succeeded and were persisted, but
-none has an independent human review. Their latency figures are descriptive only, not a
-quality score or baseline. The older capture used research Edge Function v15; the currently
-observed deployment is v35, so those eight answers must not be mixed into a new v35 baseline.
+**Question-set validation: complete. Live-answer evaluation: still in progress.**
 
-A resumable evaluator is being prepared on the
+The 50-question dataset has now been reviewed by the project owner and independently
+checked for structural integrity, unique IDs, duplicate wording, coverage challenges,
+units, tolerances and numerical reference answers. An independent recalculation of all
+20 numerical reference cases matched the dataset values within their stated tolerances.
+This validates the question set and its numerical references; it does **not** mean that
+SpaceMind has answered or passed all 50 questions. The audit records remaining benchmark
+quality improvements, including repeated numerical patterns and limited coverage in
+some scientific subdomains. See the
+[50-question dataset audit](https://github.com/kamilcodes14/Spacemind/blob/614d0b46a63a963285e6c71668b16f183a1546bc/docs/evaluation/GROK_50_QUESTION_AUDIT.md).
+
+**Live-answer capture: 8/50 historical answers captured (16%); 42/50 still need a fresh
+capture. Independently graded live answers: 0/50. No live-answer quality score is
+available yet.** The eight successful captures came from the 30 November 2026 v15
+attempt, which was cancelled during its quota wait. They were persisted but were not
+independently graded and must not be treated as passes or mixed into a fresh v35 baseline.
+
+The latest recorded scheduled attempt,
+[49015257904](https://github.com/kamilcodes14/Spacemind/actions/runs/49015257904),
+found the checkpoint and installed dependencies, but live answer capture failed;
+checkpoint restoration and artifact upload were skipped. The failure logs do not
+establish the underlying cause, so this README does not speculate.
+
+The resumable evaluator is being prepared on the
 [test/resumable-50-question-evaluation branch](https://github.com/kamilcodes14/Spacemind/tree/test/resumable-50-question-evaluation).
-It processes one real question per hourly run, checkpoints captured responses in GitHub
-Actions artifacts, and resumes only when the dataset, rubric and deployed backend revision
-match. It starts a fresh baseline for v35 rather than importing v15 responses. A full
-capture still requires all 50 successful answers, followed by independent review of every
-answer across the six rubric dimensions and sentence-level citation evidence.
+It is intended to capture a fresh v35 baseline with checkpointing. Completion still
+requires all 50 real answers, followed by independent review of every answer across
+the six rubric dimensions and sentence-level citation evidence.
 
-The evaluation now uses 50 reference-answer cases with six explicit review dimensions,
-including false-premise and future-date cases. Keyword matches no longer award passes.
-Captured answers require independent sentence-level review, with exact source passages,
+The evaluation uses 50 reference-answer cases with six explicit review dimensions,
+including false-premise and future-date cases. Keyword matches do not award passes.
+Captured answers require independent sentence-level review, exact source passages,
 reviewer identity, response hashes and rationales. Auto mode is recorded explicitly.
 See [evaluation protocol](docs/EVALUATION_PROTOCOL.md) and
 [current evidence/status](docs/STATUS.md).
@@ -150,7 +165,7 @@ and unpack a bundle without executing its code.
 
 Real observational checks and their limits are recorded in
 [observational validation](validation/observational/README.md). These local checks
-do not replace the blocked 50-answer deployed evaluation or signed-in acceptance.
+do not replace the still-pending 50-answer deployed evaluation or signed-in acceptance. The question-set review is complete; live-answer capture and grading remain outstanding.
 
 ## Legacy stack
 
