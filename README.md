@@ -117,6 +117,20 @@ The original Python/Chroma ingestion and local Ollama/Groq research workflow is 
 
 ## Research-quality evaluation status
 
+**Progress: 8/50 live answers captured successfully; 42/50 are not done.**
+This is capture progress only, not an evaluation pass rate: **0/50 answers have completed
+independent human review, and no scientific quality score or pass count is available.**
+The eight successful captures came from the 30 November 2026 v15 attempt. That run was
+cancelled during its quota wait. The remaining 42 questions have not been completed in a
+valid fresh v35 baseline. Do not report this as "8 questions passed" or as 16% scientific
+accuracy: the eight answers were captured and persisted, but not independently graded.
+
+The 30 November 2026 GitHub Actions attempt captured 8 of 50 real Auto-mode answers, then
+was cancelled during its quota wait. All eight requests succeeded and were persisted, but
+none has an independent human review. Their latency figures are descriptive only, not a
+quality score or baseline. The older capture used research Edge Function v15; the currently
+observed deployment is v35, so those eight answers must not be mixed into a new v35 baseline.
+
 **The 50-question deployed evaluation is still incomplete; no quality score is available.**
 The 30 November 2026 GitHub Actions attempt captured 8 of 50 real Auto-mode answers, then
 was cancelled during its quota wait. All eight requests succeeded and were persisted, but
