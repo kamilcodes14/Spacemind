@@ -1,6 +1,6 @@
 // Capture live research answers with encrypted, resumable checkpoints.
 // Never self-grade: every captured answer requires independent sentence-level review.
-import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {readFile, writeFile, mkdir, copyFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createClient as defaultCreateClient} from '@supabase/supabase-js';
 import {RUBRIC_VERSION, digest, reviewTemplate, summarize, representativeSample} from './eval-review.mjs';
@@ -102,6 +102,20 @@ export async function runLiveEvaluation(options = {}) {
   }
 
   const restored = restoreReport(previous, expected, cases);
+  if (previous && !restored.resumed) {
+    // A decryptable checkpoint that belongs to a different dataset, rubric, target or backend
+    // revision is never merged (that would invalidate the study), but it also must not be
+    // destroyed by the clean baseline that replaces it: keep the encrypted original beside it.
+    const archivePath = `${checkpointPath}.superseded`;
+    try {
+      await copyFile(checkpointPath, archivePath);
+    } catch (archiveError) {
+      throw Error(
+        `Refusing to replace a non-matching checkpoint because it could not be archived (${archiveError.message}).`,
+      );
+    }
+    console.warn(`Archived the non-matching checkpoint to ${archivePath} before starting a clean baseline.`);
+  }
   const report = restored.report;
   report.resume_history.push({
     at: nowIso(),
@@ -144,7 +158,15 @@ export async function runLiveEvaluation(options = {}) {
   let runError = null;
   try {
     const completed = completedCaseIds(report);
-    const pending = cases.filter(item => !completed.has(item.id));
+    // Never-attempted questions run before ones that already failed, and the least-failed first.
+    // Otherwise a few persistently failing questions at the front would consume every batch
+    // slot forever and starve the rest of the baseline.
+    const failuresOf = id => report.results.find(row => row.id === id)?.failure_count || 0;
+    const pending = cases
+      .map((item, index) => ({item, index, failures: failuresOf(item.id)}))
+      .filter(entry => !completed.has(entry.item.id))
+      .sort((a, b) => a.failures - b.failures || a.index - b.index)
+      .map(entry => entry.item);
     const configured = Number.parseInt(env.EVAL_MAX_QUESTIONS || '1', 10) || 1;
     const maxQuestions = Math.max(
       1,
@@ -154,6 +176,7 @@ export async function runLiveEvaluation(options = {}) {
     for (const item of pending.slice(0, maxQuestions)) {
       const started = Date.now();
       const attempts = [];
+      const priorFailures = failuresOf(item.id);
       let chatId = null;
       try {
         const chat = await client
@@ -246,6 +269,7 @@ export async function runLiveEvaluation(options = {}) {
               mode: item.mode,
               total_elapsed_ms: Date.now() - started,
               attempts,
+              failure_count: priorFailures + 1,
               error: 'Checkpoint persistence failed after capture; will retry on a later run.',
             },
             cases,
@@ -259,6 +283,7 @@ export async function runLiveEvaluation(options = {}) {
           mode: item.mode,
           total_elapsed_ms: Date.now() - started,
           attempts,
+          failure_count: priorFailures + 1,
           error: CAPTURE_ERROR.test(error.message)
             ? error.message
             : 'Evaluation request failed or timed out.',
