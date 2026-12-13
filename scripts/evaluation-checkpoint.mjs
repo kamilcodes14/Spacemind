@@ -7,7 +7,7 @@
  * New checkpoints are always written as v2. Plaintext checkpoints are never written.
  */
 import {createCipheriv, createDecipheriv, randomBytes, scryptSync} from 'node:crypto';
-import {mkdir, readFile, writeFile, rename, unlink} from 'node:fs/promises';
+import {mkdir, open, readFile, rename, unlink} from 'node:fs/promises';
 import {dirname} from 'node:path';
 
 export const V1_PREFIX = 'spacemind-evaluation-checkpoint-v1:';
@@ -109,10 +109,40 @@ function decryptPayload(b64, key) {
   const iv = bytes.subarray(0, 12);
   const tag = bytes.subarray(12, 28);
   const encrypted = bytes.subarray(28);
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
-  const plaintext = Buffer.concat([decipher.update(encrypted), decipher.final()]);
-  return JSON.parse(plaintext.toString('utf8'));
+  let plaintext;
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    plaintext = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+  } catch {
+    // AES-GCM cannot tell a wrong key from corrupted or tampered data, so say both.
+    throw new Error(
+      'Evaluation checkpoint authentication failed: wrong EVAL_CHECKPOINT_KEY (or EVAL_PASSWORD for v1), or the file is corrupted or was modified.',
+    );
+  }
+  try {
+    return JSON.parse(plaintext.toString('utf8'));
+  } catch {
+    throw new Error('Evaluation checkpoint decrypted but is not valid JSON.');
+  }
+}
+
+/**
+ * Structural sanity check for a decrypted checkpoint (independent of the current dataset).
+ * Throws with a specific reason; returns the report when valid.
+ * @param {unknown} report
+ */
+export function validateCheckpointStructure(report) {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) throw new Error('Checkpoint is not an object.');
+  if (report.schema_version !== 2) throw new Error(`Unsupported checkpoint schema_version ${String(report.schema_version)}.`);
+  if (!Array.isArray(report.results)) throw new Error('Checkpoint results must be an array.');
+  const seen = new Set();
+  for (const row of report.results) {
+    if (!row || typeof row.id !== 'string' || !row.id) throw new Error('Checkpoint contains a result without a case id.');
+    if (seen.has(row.id)) throw new Error(`Checkpoint contains duplicate case id ${row.id}.`);
+    seen.add(row.id);
+  }
+  return report;
 }
 
 /**
@@ -127,7 +157,15 @@ export async function writeEncryptedCheckpoint(path, report, key) {
   await mkdir(dirname(path), {recursive: true});
   const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
   try {
-    await writeFile(tmp, payload, {encoding: 'utf8', mode: 0o600});
+    // Flush file contents to disk before the rename so a crash or power loss can never
+    // leave a renamed-but-empty checkpoint in place of the previous valid one.
+    const handle = await open(tmp, 'wx', 0o600);
+    try {
+      await handle.writeFile(payload, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(tmp, path);
   } catch (error) {
     try {
@@ -136,6 +174,16 @@ export async function writeEncryptedCheckpoint(path, report, key) {
       /* ignore cleanup failure of temp */
     }
     throw error;
+  }
+  try {
+    const directory = await open(dirname(path), 'r');
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
+  } catch {
+    /* directory fsync is unsupported on some platforms; the file itself is already durable */
   }
 }
 
