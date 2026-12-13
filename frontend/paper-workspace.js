@@ -580,36 +580,51 @@ async function open() {
         };
         draw();
       } else if (tab === 'discover') {
-        content.replaceChildren(
+        content.replaceChildren();
+        const form = el('form'),
+          q = el('input'),
+          provider = el('select'),
+          results = el('div');
+        q.placeholder = 'Search astronomy papers';
+        q.required = true;
+        q.maxLength = 100;
+        q.setAttribute('aria-label', 'Paper search');
+        for (const [v, t] of [
+          ['arxiv', 'arXiv'],
+          ['scholar', 'Semantic Scholar'],
+          ['ads', 'NASA ADS'],
+        ]) {
+          const o = el('option', t);
+          o.value = v;
+          provider.append(o);
+        }
+        provider.setAttribute('aria-label', 'Search provider');
+        form.append(q, provider);
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          results.replaceChildren(el('p', 'Searching…'));
+          try {
+            const data = await request('/discovery', {
+              kind: 'search',
+              query: q.value.trim(),
+              provider: provider.value,
+            });
+            results.replaceChildren();
+            renderPapers(results, data.papers || data.results || []);
+            if (data.warnings?.length)
+              results.append(el('p', data.warnings.join(' '), 'notice'));
+          } catch (err) {
+            results.textContent = err.message;
+          }
+        };
+        content.append(
           el(
             'p',
-            'Search Semantic Scholar. Results can be saved to your private library.',
+            'Search provider catalogues. Save papers to your private library to extract evidence-checked structure or gap candidates.',
             'notice',
           ),
-        );
-        const q = el('input');
-        q.placeholder = 'Search papers';
-        q.maxLength = 200;
-        q.setAttribute('aria-label', 'Search papers');
-        const results = el('div');
-        content.append(
-          q,
-          button('Search', async () => {
-            if (q.value.trim().length < 3) return;
-            results.replaceChildren(el('p', 'Searching…'));
-            try {
-              const data = await request('/discovery', {
-                kind: 'search',
-                query: q.value.trim(),
-              });
-              results.replaceChildren();
-              renderPapers(results, data.papers || data.results || []);
-              if (data.warnings?.length)
-                results.append(el('p', data.warnings.join(' '), 'notice'));
-            } catch (e) {
-              results.textContent = e.message;
-            }
-          }),
+          form,
+          button('Search', () => form.requestSubmit()),
           results,
         );
       } else if (tab === 'digest') {
