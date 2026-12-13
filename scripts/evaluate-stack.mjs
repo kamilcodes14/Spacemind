@@ -1,18 +1,22 @@
 // Capture live research answers with encrypted, resumable checkpoints.
 // Never self-grade: every captured answer requires independent sentence-level review.
-import {readFile, writeFile, mkdir, copyFile} from 'node:fs/promises';
+import {readFile, writeFile, mkdir, appendFile, copyFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createClient as defaultCreateClient} from '@supabase/supabase-js';
 import {RUBRIC_VERSION, digest, reviewTemplate, summarize, representativeSample} from './eval-review.mjs';
-import {restoreReport, upsertResult, completedCaseIds, isComplete} from './evaluation-state.mjs';
 import {
-  resolveEncryptionConfig,
-  readEncryptedCheckpoint,
-  writeEncryptedCheckpoint,
-} from './evaluation-checkpoint.mjs';
+  restoreReport,
+  upsertResult,
+  completedCaseIds,
+  isComplete,
+  pendingCases,
+  blockedCaseIds,
+  failureCountOf,
+  DEFAULT_MAX_FAILURES,
+} from './evaluation-state.mjs';
+import {resolveEncryptionConfig, readEncryptedCheckpoint, writeEncryptedCheckpoint} from './evaluation-checkpoint.mjs';
 
-const CAPTURE_ERROR =
-  /^(Research HTTP \d{3}|Test session refresh failed\.|Authenticated chat insert failed; stop and check RLS\.|Authenticated saved-answer readback mismatch\.|Empty research answer\.)$/;
+export const PRODUCTION_SUPABASE_URL = 'https://aqblctjucyxqjmylojgc.supabase.co';
 
 const REQUIRED = [
   'SUPABASE_URL',
@@ -23,8 +27,34 @@ const REQUIRED = [
   'EVAL_CHECKPOINT_KEY',
 ];
 
+// The research function allows 30 requests per account per hour (consume_research_quota). Retries
+// consume quota too, so a single run never makes more than this many research requests.
+export const REQUEST_CEILING_PER_RUN = 25;
+const DEFAULTS = {
+  requestTimeoutMs: 180_000,
+  maxAttemptsPerQuestion: 1, // opt in to in-run retries with EVAL_MAX_ATTEMPTS_PER_QUESTION (the workflow sets 2)
+  timeBudgetMs: 15 * 60_000, // leaves headroom under the workflow's 20 minute job timeout
+  backoffMs: [2_000, 6_000],
+};
+const RETRYABLE_STATUS = new Set([408, 425, 500, 502, 503, 504]);
+
+class CaptureFailure extends Error {
+  constructor(message, {status = null, retryable = false, quota = false, detail = null, latencyMs = null} = {}) {
+    super(message);
+    this.name = 'CaptureFailure';
+    this.status = status;
+    this.retryable = retryable;
+    this.quota = quota;
+    this.detail = detail;
+    this.latencyMs = latencyMs;
+  }
+}
+
+const clip = (value, n = 200) => (typeof value === 'string' && value ? value.replace(/\s+/g, ' ').slice(0, n) : null);
+const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 /**
- * Run one live evaluation capture batch with optional dependency injection for tests.
+ * Run one live evaluation capture batch. Dependencies and limits are injectable for tests.
  * @param {object} [options]
  * @param {NodeJS.ProcessEnv} [options.env]
  * @param {typeof defaultCreateClient} [options.createClient]
@@ -33,8 +63,16 @@ const REQUIRED = [
  * @param {typeof readEncryptedCheckpoint} [options.readCheckpoint]
  * @param {(path: string, data: string) => Promise<void>} [options.writeDiagnostic]
  * @param {() => string} [options.nowIso]
- * @param {number} [options.maxQuestions]
+ * @param {number} [options.maxQuestions] questions per run (also capped by EVAL_MAX_QUESTIONS and the quota ceiling)
  * @param {string} [options.revisionHint]
+ * @param {string} [options.expectedBase] Supabase URL this run may target (defaults to the production project)
+ * @param {number} [options.requestTimeoutMs]
+ * @param {number} [options.maxAttemptsPerQuestion]
+ * @param {number} [options.maxFailuresPerQuestion] failed runs before a question is parked as blocked
+ * @param {number} [options.timeBudgetMs]
+ * @param {(ms: number) => Promise<void>} [options.sleep]
+ * @param {() => number} [options.nowMs]
+ * @param {(info: object) => void} [options.onRunInfo] receives a machine-readable summary of the run
  */
 export async function runLiveEvaluation(options = {}) {
   const env = options.env || process.env;
@@ -48,6 +86,14 @@ export async function runLiveEvaluation(options = {}) {
       await writeFile(path, data);
     });
   const nowIso = options.nowIso || (() => new Date().toISOString());
+  const nowMs = options.nowMs || Date.now;
+  const sleep = options.sleep || defaultSleep;
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULTS.requestTimeoutMs;
+  const maxAttempts = Math.max(1, options.maxAttemptsPerQuestion ?? (Number.parseInt(env.EVAL_MAX_ATTEMPTS_PER_QUESTION || '', 10) || DEFAULTS.maxAttemptsPerQuestion));
+  const maxFailures = Math.max(1, options.maxFailuresPerQuestion ?? (Number.parseInt(env.EVAL_MAX_FAILURES_PER_QUESTION || '', 10) || DEFAULT_MAX_FAILURES));
+  const timeBudgetMs = options.timeBudgetMs ?? DEFAULTS.timeBudgetMs;
+  const info = {changed: false, complete: false, captured: 0, failed: 0, requests: 0, stop_reason: 'not_started', blocked: []};
+  const finish = () => options.onRunInfo?.({...info});
 
   if (REQUIRED.some(k => !env[k])) {
     throw Error(
@@ -58,7 +104,7 @@ export async function runLiveEvaluation(options = {}) {
   const encryption = resolveEncryptionConfig(env);
 
   const base = env.SUPABASE_URL.replace(/\/$/, '');
-  if (base !== 'https://aqblctjucyxqjmylojgc.supabase.co') {
+  if (base !== (options.expectedBase ?? PRODUCTION_SUPABASE_URL)) {
     throw Error('Unexpected evaluation project.');
   }
   const backendRevision = env.EVAL_BACKEND_REVISION.trim();
@@ -74,9 +120,7 @@ export async function runLiveEvaluation(options = {}) {
   }
 
   const revision =
-    env.GITHUB_SHA ||
-    (options.revisionHint ??
-      execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim());
+    env.GITHUB_SHA || (options.revisionHint ?? execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim());
   const expected = {
     target: base,
     revision,
@@ -87,21 +131,23 @@ export async function runLiveEvaluation(options = {}) {
   };
 
   const checkpointPath = env.EVAL_CHECKPOINT_PATH || 'evals/checkpoint/latest-report.json';
-  const secrets = {
-    checkpointKey: env.EVAL_CHECKPOINT_KEY,
-    password: env.EVAL_PASSWORD,
-  };
+  const secrets = {checkpointKey: env.EVAL_CHECKPOINT_KEY, password: env.EVAL_PASSWORD};
 
+  // A checkpoint that exists but cannot be read must stop the run: silently starting a new baseline
+  // would hide a wrong key or corruption and could overwrite recoverable progress.
   let previous = null;
   try {
     previous = await readCheckpoint(checkpointPath, secrets);
   } catch (error) {
     if (!(error && error.code === 'ENOENT')) {
-      throw error;
+      throw new Error(`Existing evaluation checkpoint ${checkpointPath} could not be used: ${error.message} Nothing was changed and no new baseline was started.`, {cause: error});
     }
   }
 
   const restored = restoreReport(previous, expected, cases);
+  const report = restored.report;
+  console.log(restored.reason);
+
   if (previous && !restored.resumed) {
     // A decryptable checkpoint that belongs to a different dataset, rubric, target or backend
     // revision is never merged (that would invalidate the study), but it also must not be
@@ -116,15 +162,25 @@ export async function runLiveEvaluation(options = {}) {
     }
     console.warn(`Archived the non-matching checkpoint to ${archivePath} before starting a clean baseline.`);
   }
-  const report = restored.report;
-  report.resume_history.push({
+
+  // A finished capture needs no further requests: do not sign in, call the backend or rewrite the file.
+  if (restored.resumed && isComplete(report, cases)) {
+    report.capture_complete = true;
+    report.status = 'awaiting_independent_review';
+    console.log('All 50 answers are already captured and checkpointed; nothing to do. Independent review is still required.');
+    Object.assign(info, {complete: true, stop_reason: 'already_complete'});
+    finish();
+    return report;
+  }
+
+  const historyEntry = {
     at: nowIso(),
     runner_revision: revision,
     resumed: restored.resumed,
     reason: restored.reason,
     restored_successes: completedCaseIds(report).size,
-  });
-  console.log(restored.reason);
+  };
+  report.resume_history.push(historyEntry);
 
   const stamp = nowIso().replace(/[:.]/g, '-');
   await mkdir('evals/reports', {recursive: true});
@@ -135,13 +191,12 @@ export async function runLiveEvaluation(options = {}) {
     report.status = report.capture_complete ? 'awaiting_independent_review' : 'capturing';
     const serialized = JSON.stringify(report, null, 2);
     await writeCheckpoint(checkpointPath, report, encryption.key);
+    info.changed = true;
     for (const file of ['evals/latest-report.json', `evals/reports/${stamp}.json`]) {
       try {
         await writeDiagnostic(file, serialized);
       } catch (diagError) {
-        console.warn(
-          `Diagnostic report write failed for ${file} after successful encrypted checkpoint: ${diagError.message}`,
-        );
+        console.warn(`Diagnostic report write failed for ${file} after successful encrypted checkpoint: ${diagError.message}`);
       }
     }
   }
@@ -149,68 +204,89 @@ export async function runLiveEvaluation(options = {}) {
   const client = createClient(base, env.SUPABASE_PUBLISHABLE_KEY, {
     auth: {persistSession: false, autoRefreshToken: false},
   });
-  const auth = await client.auth.signInWithPassword({
-    email: env.EVAL_EMAIL,
-    password: env.EVAL_PASSWORD,
-  });
-  if (auth.error) throw Error('Test account sign-in failed. Verify protected CI credentials.');
+  const auth = await client.auth.signInWithPassword({email: env.EVAL_EMAIL, password: env.EVAL_PASSWORD});
+  if (auth.error) {
+    // Status/code identify the cause (invalid_credentials, email_not_confirmed, rate limits, a disabled
+    // email provider) without exposing credentials.
+    const why = [auth.error.status, auth.error.code || auth.error.name].filter(Boolean).join(' ');
+    throw Error(`Test account sign-in failed${why ? ` (${why})` : ''}. Verify the protected CI credentials and that email sign-in is enabled for the project.`);
+  }
 
   let runError = null;
+  const startedAt = nowMs();
   try {
-    const completed = completedCaseIds(report);
-    // Never-attempted questions run before ones that already failed, and the least-failed first.
-    // Otherwise a few persistently failing questions at the front would consume every batch
-    // slot forever and starve the rest of the baseline.
-    const failuresOf = id => report.results.find(row => row.id === id)?.failure_count || 0;
-    const pending = cases
-      .map((item, index) => ({item, index, failures: failuresOf(item.id)}))
-      .filter(entry => !completed.has(entry.item.id))
-      .sort((a, b) => a.failures - b.failures || a.index - b.index)
-      .map(entry => entry.item);
     const configured = Number.parseInt(env.EVAL_MAX_QUESTIONS || '1', 10) || 1;
-    const maxQuestions = Math.max(
-      1,
-      Math.min(options.maxQuestions ?? 5, configured),
-    );
+    const maxQuestions = Math.max(1, Math.min(options.maxQuestions ?? 5, configured, REQUEST_CEILING_PER_RUN));
 
-    for (const item of pending.slice(0, maxQuestions)) {
-      const started = Date.now();
-      const attempts = [];
-      const priorFailures = failuresOf(item.id);
+    async function attemptOnce(item) {
       let chatId = null;
+      const record = {at: nowIso(), status: null, latency_ms: null, outcome: 'error'};
       try {
         const chat = await client
           .from('chats')
           .insert({user_id: auth.data.user.id, title: `Evaluation ${stamp} ${item.id}`})
           .select('id')
           .single();
-        if (chat.error) throw Error('Authenticated chat insert failed; stop and check RLS.');
+        if (chat.error) {
+          throw new CaptureFailure('Authenticated chat insert failed; stop and check RLS.', {
+            status: chat.status ?? null,
+            retryable: (chat.status ?? 0) >= 500,
+            detail: clip(chat.error.message),
+          });
+        }
         chatId = chat.data.id;
         const refreshed = await client.auth.refreshSession();
-        if (refreshed.error) throw Error('Test session refresh failed.');
-        const requestStarted = Date.now();
-        const response = await fetchImpl(base + '/functions/v1/research', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: env.SUPABASE_PUBLISHABLE_KEY,
-            Authorization: 'Bearer ' + refreshed.data.session.access_token,
-          },
-          body: JSON.stringify({
-            chat_id: chatId,
-            question: item.question,
-            use_web: item.mode === 'auto' ? null : item.mode === 'web',
-            depth: 'technical',
-          }),
-          signal: AbortSignal.timeout(180000),
-        });
-        attempts.push({status: response.status, latency_ms: Date.now() - requestStarted});
-        if (!response.ok) throw Error(`Research HTTP ${response.status}`);
-        const result = await response.json();
-        if (typeof result.answer !== 'string' || !result.answer.trim()) {
-          throw Error('Empty research answer.');
+        if (refreshed.error) {
+          throw new CaptureFailure('Test session refresh failed.', {detail: clip(`${refreshed.error.status ?? ''} ${refreshed.error.code ?? refreshed.error.name ?? ''}`.trim())});
         }
-        const latency = Date.now() - requestStarted;
+        info.requests++;
+        const requestStarted = nowMs();
+        let response;
+        try {
+          response = await fetchImpl(base + '/functions/v1/research', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: env.SUPABASE_PUBLISHABLE_KEY,
+              Authorization: 'Bearer ' + refreshed.data.session.access_token,
+            },
+            body: JSON.stringify({
+              chat_id: chatId,
+              question: item.question,
+              use_web: item.mode === 'auto' ? null : item.mode === 'web',
+              depth: 'technical',
+            }),
+            signal: AbortSignal.timeout(requestTimeoutMs),
+          });
+        } catch (networkError) {
+          const timedOut = networkError?.name === 'TimeoutError' || networkError?.name === 'AbortError';
+          throw new CaptureFailure('Evaluation request failed or timed out.', {
+            retryable: true,
+            detail: timedOut ? 'request timed out' : 'network error',
+            latencyMs: nowMs() - requestStarted,
+          });
+        }
+        record.status = response.status;
+        record.latency_ms = nowMs() - requestStarted;
+        if (!response.ok) {
+          let detail = null;
+          try {
+            const body = await response.json();
+            detail = clip(body?.detail ?? body?.message ?? body?.error ?? body?.msg);
+          } catch {
+            /* body is not JSON */
+          }
+          throw new CaptureFailure(`Research HTTP ${response.status}`, {
+            status: response.status,
+            quota: response.status === 429,
+            retryable: RETRYABLE_STATUS.has(response.status),
+            detail,
+          });
+        }
+        const result = await response.json().catch(() => null);
+        if (!result || typeof result.answer !== 'string' || !result.answer.trim()) {
+          throw new CaptureFailure('Empty research answer.', {status: response.status, retryable: true});
+        }
         const saved = await client
           .from('messages')
           .select('id,answer')
@@ -218,35 +294,10 @@ export async function runLiveEvaluation(options = {}) {
           .eq('id', result.message_id)
           .single();
         if (saved.error || saved.data.answer !== result.answer) {
-          throw Error('Authenticated saved-answer readback mismatch.');
+          throw new CaptureFailure('Authenticated saved-answer readback mismatch.', {status: response.status, detail: clip(saved.error?.message)});
         }
-        const row = {
-          id: item.id,
-          question: item.question,
-          category: item.category,
-          mode: item.mode,
-          chat_id: chatId,
-          captured_at: nowIso(),
-          latency_ms: latency,
-          total_elapsed_ms: Date.now() - started,
-          attempts,
-          source_count: result.citations?.length || 0,
-          answer: result.answer,
-          citations: result.citations || [],
-          warnings: result.warnings || [],
-          application_verification: {
-            claims: result.claims,
-            complete: result.verification_complete,
-            confident: result.confident,
-          },
-          review_valid: false,
-        };
-        row.review = reviewTemplate(row, item);
-        upsertResult(report, row, cases);
-        await persistCheckpoint();
-        console.log(
-          `Captured and checkpointed ${item.id}: ${completedCaseIds(report).size}/50. Independent review pending.`,
-        );
+        record.outcome = 'ok';
+        return {chatId, result, record};
       } catch (error) {
         if (chatId) {
           try {
@@ -255,60 +306,168 @@ export async function runLiveEvaluation(options = {}) {
             /* best-effort chat cleanup */
           }
         }
-        if (!CAPTURE_ERROR.test(String(error?.message || '')) && completedCaseIds(report).has(item.id)) {
-          runError = error;
-          console.error(
-            `Checkpoint persistence failed after capturing ${item.id}. Stopping; answer is not treated as safely saved for resume until a later successful checkpoint.`,
-          );
-          upsertResult(
-            report,
-            {
-              id: item.id,
-              question: item.question,
-              category: item.category,
-              mode: item.mode,
-              total_elapsed_ms: Date.now() - started,
-              attempts,
-              failure_count: priorFailures + 1,
-              error: 'Checkpoint persistence failed after capture; will retry on a later run.',
-            },
-            cases,
-          );
-          throw error;
+        if (error instanceof CaptureFailure) {
+          record.error = error.message;
+          if (error.detail) record.detail = error.detail;
+          if (record.status === null && error.status !== null) record.status = error.status;
+          if (record.latency_ms === null && error.latencyMs !== null) record.latency_ms = error.latencyMs;
+          if (error.quota) record.outcome = 'quota_exhausted';
+          error.record = record;
+        } else {
+          record.error = 'Evaluation request failed or timed out.';
+          const wrapped = new CaptureFailure(record.error, {});
+          wrapped.record = record;
+          wrapped.cause = error;
+          throw wrapped;
         }
-        const row = {
-          id: item.id,
-          question: item.question,
-          category: item.category,
-          mode: item.mode,
-          total_elapsed_ms: Date.now() - started,
-          attempts,
-          failure_count: priorFailures + 1,
-          error: CAPTURE_ERROR.test(error.message)
-            ? error.message
-            : 'Evaluation request failed or timed out.',
-        };
-        upsertResult(report, row, cases);
-        await persistCheckpoint();
-        console.log(`Question ${item.id} not captured (${row.error}); it will be retried on a later run.`);
+        throw error;
       }
     }
 
+    let consecutiveQuotaResponses = 0;
+    const priorRows = new Map(report.results.map(row => [row.id, row]));
+    const historyOf = id => (Array.isArray(priorRows.get(id)?.attempt_history) ? priorRows.get(id).attempt_history : []);
+    const baseRow = (item, extra) => ({id: item.id, question: item.question, category: item.category, mode: item.mode, ...extra});
+
+    let processed = 0;
+    for (const item of pendingCases(report, cases, maxFailures)) {
+      if (processed >= maxQuestions) {
+        info.stop_reason = 'batch_complete';
+        break;
+      }
+      if (info.requests >= REQUEST_CEILING_PER_RUN) {
+        info.stop_reason = 'request_ceiling';
+        break;
+      }
+      if (nowMs() - startedAt + requestTimeoutMs > timeBudgetMs) {
+        info.stop_reason = 'time_budget';
+        console.log('Time budget reached; stopping so the checkpoint can be saved and uploaded. Remaining questions resume next run.');
+        break;
+      }
+      processed++;
+      const started = nowMs();
+      const attempts = [];
+      let outcome = null;
+      let quotaHit = false;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          outcome = await attemptOnce(item);
+          attempts.push(outcome.record);
+          break;
+        } catch (error) {
+          const record = error.record || {at: nowIso(), outcome: 'error', error: 'Evaluation request failed or timed out.'};
+          attempts.push(record);
+          if (error.quota) {
+            quotaHit = true;
+            break;
+          }
+          const canRetry =
+            error.retryable &&
+            attempt < maxAttempts &&
+            info.requests < REQUEST_CEILING_PER_RUN &&
+            nowMs() - startedAt + requestTimeoutMs <= timeBudgetMs;
+          if (!canRetry) {
+            outcome = {failure: error, record};
+            break;
+          }
+          console.log(`Question ${item.id}: ${record.error}; retrying (attempt ${attempt + 1}/${maxAttempts}).`);
+          await sleep((DEFAULTS.backoffMs[attempt - 1] ?? 6_000) + Math.floor(Math.random() * 500));
+        }
+      }
+
+      consecutiveQuotaResponses = quotaHit ? consecutiveQuotaResponses + 1 : 0;
+      if (quotaHit && consecutiveQuotaResponses >= 2) {
+        // Two HTTP 429s in a row mean the hourly quota is exhausted. Stop instead of burning the rest of
+        // the batch, and do not count this second response against the question.
+        info.stop_reason = 'quota_exhausted';
+        upsertResult(
+          report,
+          {...(priorRows.get(item.id) || baseRow(item, {})), attempt_history: [...historyOf(item.id), ...attempts.map(a => ({...a, run_at: historyEntry.at}))].slice(-20)},
+          cases,
+        );
+        console.log(`Research quota exhausted at ${item.id} (HTTP 429 twice in a row). Stopping this run; the remaining questions resume next hour.`);
+        break;
+      }
+      if (quotaHit) outcome = {failure: attempts.at(-1) && {message: 'Research HTTP 429', detail: attempts.at(-1).detail}, record: attempts.at(-1)};
+
+      const history = [...historyOf(item.id), ...attempts.map(a => ({...a, run_at: historyEntry.at}))].slice(-20);
+      if (outcome && !outcome.failure) {
+        const {chatId, result} = outcome;
+        const row = baseRow(item, {
+          chat_id: chatId,
+          captured_at: nowIso(),
+          latency_ms: outcome.record.latency_ms,
+          total_elapsed_ms: nowMs() - started,
+          attempts,
+          attempt_history: history,
+          source_count: result.citations?.length || 0,
+          answer: result.answer,
+          citations: result.citations || [],
+          warnings: result.warnings || [],
+          application_verification: {claims: result.claims, complete: result.verification_complete, confident: result.confident},
+          review_valid: false,
+        });
+        row.review = reviewTemplate(row, item);
+        const before = priorRows.get(item.id);
+        upsertResult(report, row, cases);
+        try {
+          await persistCheckpoint();
+        } catch (persistError) {
+          // The answer is only trusted once the encrypted checkpoint is on disk. Roll the in-memory row
+          // back so nothing downstream treats it as saved, then stop; the question is re-asked next run.
+          runError = persistError;
+          info.stop_reason = 'checkpoint_error';
+          console.error(`Checkpoint persistence failed after capturing ${item.id}. Stopping; the answer is not treated as saved and will be re-captured on a later run.`);
+          if (before) upsertResult(report, before, cases);
+          else report.results = report.results.filter(existing => existing.id !== item.id);
+          throw persistError;
+        }
+        info.captured++;
+        console.log(`Captured and checkpointed ${item.id}: ${completedCaseIds(report).size}/50. Independent review pending.`);
+      } else {
+        const failure = outcome?.failure;
+        const row = baseRow(item, {
+          total_elapsed_ms: nowMs() - started,
+          attempts,
+          attempt_history: history,
+          failure_count: failureCountOf(priorRows.get(item.id)) + 1,
+          error: failure?.message || 'Evaluation request failed or timed out.',
+          ...(failure?.detail ? {error_detail: failure.detail} : {}),
+        });
+        upsertResult(report, row, cases);
+        await persistCheckpoint();
+        info.failed++;
+        console.log(`Question ${item.id} not captured (${row.error}${row.error_detail ? `: ${row.error_detail}` : ''}); failure ${row.failure_count}/${maxFailures}. It will be retried after untried questions.`);
+      }
+    }
+    if (info.stop_reason === 'not_started') info.stop_reason = 'queue_exhausted';
+
+    const blocked = [...blockedCaseIds(report, maxFailures)];
+    info.blocked = blocked;
+    Object.assign(historyEntry, {
+      finished_at: nowIso(),
+      captured_this_run: info.captured,
+      failed_this_run: info.failed,
+      research_requests: info.requests,
+      stop_reason: info.stop_reason,
+    });
     await persistCheckpoint();
+    info.complete = report.capture_complete;
+
     if (report.capture_complete) {
-      console.log(
-        'All 50 real answers captured and persisted. Independent review is still required; no quality score is assigned.',
-      );
+      console.log('All 50 real answers captured and persisted. Independent review is still required; no quality score is assigned.');
     } else {
-      console.log(
-        `Checkpoint saved: ${completedCaseIds(report).size}/50 successful answers. Remaining questions will be resumed on a later run.`,
-      );
+      console.log(`Checkpoint saved: ${completedCaseIds(report).size}/50 successful answers (stopped: ${info.stop_reason}). Remaining questions will be resumed on a later run.`);
+    }
+    if (!report.capture_complete && pendingCases(report, cases, maxFailures).length === 0 && blocked.length) {
+      throw Error(`Evaluation cannot progress: ${blocked.length} question(s) failed ${maxFailures} separate runs and are blocked (${blocked.join(', ')}). The checkpoint is saved. Fix the cause (see error_detail and attempt_history in the decrypted report), then rerun with EVAL_MAX_FAILURES_PER_QUESTION raised.`);
     }
     return report;
   } catch (error) {
     runError = error;
     throw error;
   } finally {
+    finish();
     try {
       await client.auth.signOut();
     } catch (cleanupError) {
@@ -321,9 +480,25 @@ export async function runLiveEvaluation(options = {}) {
   }
 }
 
+/** Expose run results to later GitHub Actions steps (no-op outside Actions). */
+export async function writeActionOutputs(info, env = process.env) {
+  if (!env.GITHUB_OUTPUT || !info || info.stop_reason === undefined) return;
+  const lines = [
+    `changed=${info.changed ? 'true' : 'false'}`,
+    `complete=${info.complete ? 'true' : 'false'}`,
+    `captured=${info.captured ?? 0}`,
+    `stop_reason=${info.stop_reason}`,
+  ];
+  await appendFile(env.GITHUB_OUTPUT, lines.join('\n') + '\n');
+}
+
 const invokedDirectly =
-  Boolean(process.argv[1] && process.argv[1].endsWith('evaluate-stack.mjs')) ||
-  process.env.EVAL_STACK_CLI === '1';
+  Boolean(process.argv[1] && process.argv[1].endsWith('evaluate-stack.mjs')) || process.env.EVAL_STACK_CLI === '1';
 if (invokedDirectly) {
-  await runLiveEvaluation();
+  const info = {};
+  try {
+    await runLiveEvaluation({onRunInfo: value => Object.assign(info, value)});
+  } finally {
+    await writeActionOutputs(info);
+  }
 }

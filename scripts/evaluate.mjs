@@ -13,7 +13,9 @@ for(const c of cases){
 assert(cases.some(c=>c.category==='false_premise'));assert(cases.some(c=>c.category==='future_date'));
 console.log(`PASS: ${cases.length} rubric schemas; ${numerical} numerical regressions. These are offline checks, not a model-quality score.`);
 if(process.argv.includes('--live')){
-  const {runLiveEvaluation}=await import('./evaluate-stack.mjs');
-  await runLiveEvaluation();
+  const {runLiveEvaluation,writeActionOutputs}=await import('./evaluate-stack.mjs');
+  const info={};
+  try{await runLiveEvaluation({onRunInfo:value=>Object.assign(info,value)});}
+  finally{await writeActionOutputs(info);}
 }
 if(process.argv.includes('--model-only'))throw Error('Model-only scoring was retired: use deployed capture and independent rubric review.');
