@@ -9,6 +9,7 @@
     "test:db": "node tests/supabase/database.mjs",
     "test:db:claims": "node tests/supabase/claims-database.mjs",
     "test:db:claims:concurrency": "node tests/supabase/claims-concurrency.mjs",
+    "test:db:claims:anonymous": "node tests/supabase/claims-anonymous.mjs",
     "check": "node --check frontend/app.js && node --check frontend/science/lab.js && node --check frontend/science/nasa-data.js && node --check supabase/functions/space-data/providers.js",
     "eval": "node scripts/evaluate.mjs",
     "eval:live": "node scripts/evaluate.mjs --live",
