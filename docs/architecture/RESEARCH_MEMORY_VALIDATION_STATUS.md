@@ -1,104 +1,111 @@
 # Research Memory — validation status (Milestone 1)
 
-Evidence report, 2026-12-13. Everything marked "ran" was executed in a fresh container against the commit named.
-Nothing here is a claim about production.
+Evidence report. First written 2026-12-13; updated 2026-12-14 (commit timestamps are authoritative). Everything marked
+"ran" was executed in a fresh container against the commit named. Nothing here is a claim about production.
 
 ## 1. Which environment proved what
 
-| Environment | What it is | Used for | Ran today? |
+| Environment | What it is | Used for | Ran? |
 | --- | --- | --- | --- |
-| **PGlite 0.5.8** (+ pgvector) | PostgreSQL compiled to WASM, single connection, `auth.uid()` and roles **shimmed** by the test file | `npm run test:db`, `npm run test:db:claims` | Yes |
-| **Real PostgreSQL 19.0.0-beta.20** (`embedded-postgres`, pgvector shimmed out, `auth.uid()` shimmed) | A real multi-connection server, but a **beta** version and not Supabase | `npm run test:db:claims:concurrency` (races) | Yes |
-| **Supabase** (GoTrue, PostgREST, real `auth.uid()`, real default privileges, anonymous sign-ins) | The deployment target | Nothing | **No** |
+| **PGlite 0.5.8** (+ pgvector) | PostgreSQL compiled to WASM, single connection, `auth.uid()` / `auth.jwt()` and roles **shimmed** by the test file | `npm run test:db`, `test:db:claims` (14 groups), `test:db:claims:anonymous` (7 groups, new) | Yes |
+| **Real PostgreSQL 19.0.0-beta.20** (`embedded-postgres`, pgvector shimmed out, `auth.uid()` shimmed) | A real multi-connection server, but a **beta** version and not Supabase | `test:db:claims:concurrency` (races) | Yes |
+| **Supabase** (GoTrue, PostgREST, real `auth.uid()`/`auth.jwt()`, real default privileges, anonymous sign-ins, pooler) | The deployment target | Nothing | **No**. Blocked: no non-production target provided. See `SUPABASE_VALIDATION_CHECKLIST.md`. |
 
 No result below should be described as "tested on Supabase". The Supabase layer has not been exercised.
 
-## 2. Commands actually run (commit `661e69c`, scratch worktree, Node 22.23.5)
+## 2. Commands actually run
 
-| Command | Result |
-| --- | --- |
-| `npm run check` | exit 0 |
-| `npm run test:db:claims` (PGlite) | 14 groups passed |
-| `npm run test:db` (PGlite) | passed |
-| `npm run test:db:claims:concurrency` (real PostgreSQL 19 beta) | 4 passed |
-| `npm test` | 171 tests: 167 pass, **4 fail** (see section 4) |
-| Mutation check on the concurrency test | With the two row-lock clauses removed from a throwaway copy of the migration, the race test **fails** (`round 0: exactly one concurrent commit may succeed, 2 !== 1`). The test detects the write-skew; it is not vacuous. |
+Tree: `26dfa7a2fe5ee10e646d49d83cdc5d357faa77b9` (verified byte-identical to the tested working tree). Node 22.23.5, Python 3.12.3.
 
-Not run today: Python suites for the main branch (`python -m pytest tests`, CI science validation). The earlier
-figures (25 and 16 passed) are therefore **not re-verified** in this report.
+| Command | Environment | Result |
+| --- | --- | --- |
+| `npm run check` | Node | exit 0 |
+| `npm run test:db` | PGlite | passed |
+| `npm run test:db:claims` | PGlite | 14 groups passed |
+| `npm run test:db:claims:anonymous` (new) | PGlite, modelled Supabase auth | 7 groups passed |
+| `npm run test:db:claims:concurrency` | real PostgreSQL 19 beta | 4 passed |
+| `npm test` | Node | 171 tests: 167 pass, **4 fail** (section 4; unchanged, deliberately not touched) |
+| `PYTHONPATH=src python -m pytest -q tests/test_science_datasets.py tests/test_science_analysis.py` (the CI command) | Python 3.12, pinned `requirements-science.txt` | 16 passed |
+| `PYTHONPATH=src python -m pytest -q tests` | Python 3.12, `requirements.txt` + science pins | 25 passed |
+
+Mutation checks (throwaway copies; no repository file changed). A test that cannot fail proves nothing, so each guard was broken on purpose:
+
+| Mutation | Expected | Observed |
+| --- | --- | --- |
+| Remove the two row-lock clauses from the claims migration | race test fails | fails: `round 0: exactly one concurrent commit may succeed, 2 !== 1` |
+| Add a restrictive policy blocking `is_anonymous` users | anonymous test fails | fails: `new row violates row-level security policy "no_guests"` |
+| Loosen `owner_all` on `research_claims` to `using (true)` | anonymous test fails | fails: `guest sees no other user claims, 2 !== 0` |
+
+Preserved protections (migration unchanged since `661e69c`, checked by diff): claim-row locking, page-checked excerpt
+verification, database-set `excerpt_verified`, distinct-source upper bounds, 12-character excerpt minimum, UTF-8 fail-fast.
 
 ## 3. Branch state
 
-- `origin/nexus/research-memory` = `661e69ce9dc233d704f42563291786051792decc` (verified; author and message match).
-- It holds 4 commits on top of merge-base `437a88d`: `3dc4271` (migration), `3e86488` (PGlite tests), `34e26ed`
-  (concurrency test), `661e69c` (docs).
-- Main (`4c1cdc7`) is 27 commits ahead. A dry-run `git merge-tree` reports **no conflicts**; main has not touched
-  `supabase/`, `package.json`, `tests/supabase` or `docs/architecture` since the merge-base. Migration timestamp
-  `20261210120000` sorts after every migration on main.
-- **Not recoverable here:** local commits `295e080` and `b7a8662`, and the patch series and Git bundle, do not exist in
-  this container or on the remote. The pushed branch has different SHAs (it appears to be a rebased or squashed form).
-  I cannot confirm the content of the missing artefacts and have not assumed it. If the bundle still exists on the
-  original machine, it should be compared against the remote branch before anything is deleted.
+- `origin/nexus/research-memory` tip at time of writing: see git log; ancestors verified: `661e69c`, `2410740`, `6b4b6ae`, `26dfa7a`.
+- Main (`4c1cdc7`) is 27 commits ahead of the merge-base `437a88d`. A dry-run `git merge-tree` reports **no conflicts**; main has not touched
+  `supabase/`, `package.json`, `tests/supabase` or `docs/architecture` since the merge-base.
+- **Not recoverable:** local commits `295e080` and `b7a8662`, the patch series and the Git bundle are not on the remote and were never
+  assumed to exist. If the bundle survives on the original machine, compare it with the remote branch before deleting anything.
 
-## 4. The four failing JavaScript tests: root causes
+## 4. The four failing JavaScript tests (held for product-owner review; nothing changed)
 
-All four fail on the branch at `661e69c` and are unrelated to the claims migration. The handover reports the same failures on untouched main; I did **not** re-run main today. Causes were found by reading
-the code, instrumenting the fetcher, and testing candidate fixes **in a throwaway copy only** (no repository file
-was changed).
+No test was skipped, weakened or marked xfail, and `research.js` was not edited. All four fail identically at `661e69c` and at the current tip.
 
 | Test | Root cause | Kind |
 | --- | --- | --- |
-| `research.test.mjs:162` "no-key Wikipedia fallback" | The test regex is `/wikipedia\\.org/` (two backslashes). In a regex literal that means "a literal backslash then any character", which can never match a URL. The code is correct. | Test bug |
-| `research.test.mjs:47` "forced web fails explicitly without key" | Expects the old message `/currently unavailable/`. A no-key Wikipedia fallback was added later; the test injects no `fetcher`, so it makes a **real network call** and the outcome depends on the machine (here: a different 503 message). | Stale and non-hermetic test |
-| `research.test.mjs:95` "auto mode sends astronomy follow-ups" | Asserts exactly 3 upstream calls. In auto mode with weak evidence, `research()` now deliberately tries a live-web fallback (commit `5486150`), a 4th call. | Stale assertion |
-| `evidence-quality.test.mjs:85` "fresh-news ... paper evidence precedes web" | `research.js:509` is `/\\b(latest|today|recent|...)\\b/i` (two backslashes): it requires a literal backslash, so the "fresh query" trigger **never fires**; no web search is made. | **Source bug** |
+| `research.test.mjs:162` "no-key Wikipedia fallback" | Test regex is `/wikipedia\\.org/` (two backslashes): a literal backslash followed by any character, which can never match a URL. The code is correct. | Test bug |
+| `research.test.mjs:47` "forced web fails explicitly without key" | Expects the old message `/currently unavailable/`. A no-key Wikipedia fallback was added later; the test injects no `fetcher`, so it makes a **real network call** and the outcome depends on the machine. | Stale and non-hermetic test |
+| `research.test.mjs:95` "auto mode sends astronomy follow-ups" | Asserts exactly 3 upstream calls. In auto mode with weak evidence, `research()` deliberately tries a live-web fallback (commit `5486150`): a 4th call. | Stale assertion |
+| `evidence-quality.test.mjs:85` "fresh-news ... paper evidence precedes web" | `research.js:509` is `/\\b(latest|today|recent|...)\\b/i` (two backslashes): it needs a literal backslash, so the fresh-query trigger **never fires**. | **Source bug** |
 
-**Source defect, wider than the tests.** The same over-escaping is on `research.js:280` (`ASTRONOMY_TERMS`) and
-`:283` (the "what/who/why ... planet/star/..." direct-question pattern). Raw bytes were confirmed for line 509 (`/ \ \ b (`); lines 280 and 283 were identified by a repository-wide scan and
-by the fact that correcting them changed test outcomes (below). Line 509 dates from the original commit `e9f3da2`; I did
-not trace when 280 and 283 were introduced. These three routing regexes therefore do not do what they describe. (`space-data/providers.js:10` contains `\\.` legitimately and is fine.)
+The same over-escaping is on `research.js:280` (`ASTRONOMY_TERMS`) and `:283` (the direct-question pattern). Raw bytes were confirmed for
+line 509; lines 280 and 283 were found by a repository-wide scan and by the effect of correcting them. Line 509 dates from `e9f3da2`;
+I did not trace 280 and 283. (`space-data/providers.js:10` has `\\.` legitimately.)
 
-**Fixing it is not a one-line change.** In a throwaway copy I corrected the four regexes. Result: tests 111 and 161
-then pass, but tests `routing.test.mjs` 64 and 65 (NASA date routing) start **failing**: once the astronomy regex
-works, questions mentioning a planet skip the model router and go straight to paper retrieval, bypassing the NASA
-science-tool route. Tests 136 and 151 still fail. So the fix changes product behaviour and needs an owner decision.
-It also lies outside Research Memory and the Validity Engine, so I have **not** applied it.
+**Implications for the product owner:**
+1. The astronomy fast path and the "fresh news" trigger described in the code are currently **inactive**. Questions that were meant to
+   bypass the model router (astronomy) always go through it, and fresh-news questions are not routed to live web retrieval by that rule.
+   (They can still reach the web through the separate weak-evidence fallback.)
+2. Correcting the regexes is a **behaviour change**, not a pure bug fix. In a throwaway copy it repaired tests 111 and 161, but made
+   `routing.test.mjs` 64 and 65 (NASA date routing) fail: planet-related questions then skip the model router and go straight to paper
+   retrieval, bypassing the NASA science-tool route. Tests 136 and 151 still fail afterwards.
+3. Options for the owner (not decided here): (a) fix the regexes and change routing so NASA-data intents are excluded from the fast path;
+   (b) remove the inactive regexes and make tests describe the behaviour that actually runs; (c) leave routing as is and fix only the
+   three test defects (hermetic `fetcher`, current expected message, current call count, correct regex).
+4. Until decided, `npm test` stays red (4 failures). That is the honest state; it should not be hidden.
 
 ## 5. Security and integrity findings (Research Memory)
 
-Verified by reading the migration, plus PGlite and real-Postgres tests where noted.
+**Holds up** (PGlite / PostgreSQL 19 beta; not Supabase): RLS enabled with `owner_all` policies for `authenticated`; privileges revoked from
+`public`/`anon`/`authenticated` and re-granted minimally (matters on Supabase, whose defaults would grant access); functions are
+`security invoker` with `set search_path=''`; the overview view is `security_invoker=true`; cross-user reads, writes, spoofed `user_id`,
+cross-user references and cascades are rejected; the FACT-support write-skew is prevented by locking (mutation-checked).
 
-**Holds up (tested on PGlite/PG19-beta, not Supabase):**
-- RLS enabled on both tables with `owner_all` policies for `authenticated`; table, function and view privileges are
-  explicitly revoked from `public`, `anon`, `authenticated` and re-granted minimally. This matters on Supabase,
-  whose default privileges would otherwise grant access.
-- All functions are `security invoker` with `set search_path=''`; the overview view is `security_invoker=true`,
-  so it cannot bypass RLS.
-- Cross-user reads, writes, spoofed `user_id`, cross-user references and cascades are rejected (test group 11).
-- The FACT-support write-skew is prevented by locking, shown by the mutation check above.
+**Guest model, verified against documentation.** Supabase documents that an anonymous user (`signInAnonymously()`, used at
+`frontend/supabase-backend.js:17`) assumes the **`authenticated`** role, carries an `is_anonymous` JWT claim, and has a null email in
+`auth.users`; the `anon` role belongs to the publishable key with no user. The new test models exactly that. It shows that, in the
+model: a guest can use Research Memory with every integrity rule intact; guests and members are mutually isolated; the anon role and a
+subject-less authenticated token have no access; no policy reads `is_anonymous`, so guests and members are treated identically; the
+profile trigger tolerates a null email; deleting an anonymous user cascades. It is documentation-based modelling, **not** a GoTrue/PostgREST test.
 
-**Open findings:**
-
-| ID | Finding | Severity | Why it is not yet settled |
+| ID | Finding | Severity | Status |
 | --- | --- | --- | --- |
-| R1 | **Guest users are `authenticated`, not `anon`.** The app uses `signInAnonymously()` (`frontend/supabase-backend.js:17`). Supabase gives such users the `authenticated` role plus an `is_anonymous` claim. The test "anon role has no access" therefore does not describe what a guest can do: a guest **can** read and write their own claims. No test uses an authenticated user with `is_anonymous=true`. | Medium (coverage gap, not a leak) | Needs a real Supabase project |
-| R2 | **Per-user caps (500 claims, 2500 evidence rows) are per `auth.uid()`.** Anonymous sign-in can create unlimited users, so caps limit one session, not abuse. Rate limits or CAPTCHA for anonymous sign-in are a Supabase project setting that cannot be seen from the repo. | Medium (abuse/cost) | Dashboard setting, unverified |
-| R3 | `auth.uid()` is **shimmed** in every test (`request.jwt.claim.sub`). Real Supabase reads the `request.jwt.claims` JSON. Behaviour should match but is unproven. | Medium (assumption) | Needs real Supabase |
-| R4 | The cap trigger raises "Authentication required" when `auth.uid()` is null, so **`service_role` cannot insert claims** through the trigger. Possibly intended, but undocumented; a backend job that writes claims would fail. | Low | Product decision |
-| R5 | The cap trigger locks the owner's `profiles` row (`for update`). Profiles are created by a trigger on `auth.users`, so the row should always exist; if it were missing, the lock would silently not serialise the cap check. | Low | Not reproduced |
-| R6 | pgvector is shimmed out in the real-Postgres run, and the engine is a **beta** (19.0.0-beta.20). Supabase runs a stable release. | Low | Environment gap |
-| R7 | Source counts are an **upper bound** on distinct sources (same work under different identifiers counts twice). Documented in the view; the Validity Engine review (V4) is the same problem. | Medium (validity) | By design, flagged |
+| R1 | Guests are `authenticated`, not `anon`; the earlier "anon has no access" test did not describe guests. | Medium (coverage gap, not a leak) | **Partly addressed:** modelled PGlite test added. Real behaviour **unverified** (needs Supabase). |
+| R2 | Caps (500 claims, 2500 evidence rows) are per `auth.uid()`; anonymous sign-in can mint unlimited users. Supabase documents a default IP rate limit of 30 anonymous sign-ins/hour and recommends CAPTCHA; this project's dashboard values are not visible from the repo. | Medium (abuse/cost) | **Characterised by test, not fixed.** Dashboard setting unverified. |
+| R3 | `auth.uid()` / `auth.jwt()` are shimmed; the shim now reads `request.jwt.claims` JSON like PostgREST, but is still not compared with the real function definitions. | Medium (assumption) | Open |
+| R4 | The cap trigger raises "Authentication required" when `auth.uid()` is null, so `service_role` cannot insert claims through it. | Low | Open; product decision |
+| R5 | The cap trigger locks the owner's `profiles` row. Profiles are created by a trigger on `auth.users` and the new test shows this includes guests, so the row exists. | Low | Mitigated for guests (modelled) |
+| R6 | Real-Postgres runs use a **beta** engine with pgvector shimmed out. | Low | Open (environment) |
+| R7 | Source counts are a distinct-source **upper bound**; same as Validity Engine V4. | Medium (validity) | By design, flagged |
+| R8 | No policy distinguishes guests from members and the app has no guest-upgrade flow (`linkIdentity` is not used). Equal treatment may be intended, but it is an implicit decision. If guests are ever restricted, Supabase advises checking `is_anonymous` in a restrictive policy and notes a stale-claim window after identity linking. `supabase/config.toml` has no `enable_anonymous_sign_ins` entry (local default not verified here). | Informational | Needs product decision |
 
-**Migration safety (static review only; the migration was not applied to any database with existing data, and no
-production migration was run):** it creates new objects only and references existing tables by foreign key. The
-migration fails fast on non-UTF-8 encoding. No rollback script exists. Applying to a Supabase *branch* database
-first is recommended.
+**Migration safety** (static review only): the migration was not applied to any database with existing data and no production migration was run.
+It creates new objects and references existing tables by foreign key; it fails fast on non-UTF-8 encoding; there is no rollback script.
+Apply it to a Supabase *branch* first (see the checklist).
 
 ## 6. What remains for Milestone 1
 
-1. Run the migration and the claims tests against a **non-production Supabase project or branch** (needs your
-   approval and a target; see the report). That settles R1, R2, R3 and R6.
-2. Decide R4 (should `service_role` be able to insert claims?).
-3. Add a test for an authenticated user carrying `is_anonymous=true` (cheap, can be done on PGlite).
-4. Re-verify the Python suites on this commit.
-5. Resolve or reassign the four JavaScript failures (section 4), which belong to the routing owner.
+1. Run `SUPABASE_VALIDATION_CHECKLIST.md` against an approved **non-production** target (blocked). This is the only way to settle R1, R2, R3, R6.
+2. Product decisions: R4 (`service_role` writes), R8 (guest treatment), and the JavaScript routing question in section 4.
+3. Resolve or reassign the four JavaScript failures (owner decision; not done).
+4. Decide whether the claims migration needs a documented rollback script.
