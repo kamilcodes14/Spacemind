@@ -42,7 +42,7 @@ export async function createWorker({ failPackageLoads = 0 } = {}) {
     importScripts() {},
     async loadPyodide(options) {
       initCount += 1;
-      const py = await realLoadPyodide({ stdout: options.stdout, stderr: options.stderr });
+      const py = await realLoadPyodide({ stdout: options.stdout, stderr: options.stderr, ...(FULL && process.env.PYODIDE_INDEX_URL ? { indexURL: process.env.PYODIDE_INDEX_URL } : {}) });
       const realLoadPackage = py.loadPackage.bind(py);
       py.loadPackage = async (names) => {
         if (remainingFailures > 0) {
