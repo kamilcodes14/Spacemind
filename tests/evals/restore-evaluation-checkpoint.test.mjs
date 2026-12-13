@@ -54,7 +54,7 @@ test('a corrupted newest artifact is skipped in favour of the next valid one and
     assert.equal(result.used, paths[4]);
     assert.equal(await readFile(out, 'utf8'), good);
     assert.deepEqual(result.outcomes.slice(0, 4).map(o => o.valid), [false, false, false, false]);
-    assert.match(result.outcomes[0].reason, /authentication failed/);
+    assert.match(result.outcomes[0].reason, /could not be authenticated/);
     assert.match(result.outcomes[1].reason, /truncated/);
     assert.match(result.outcomes[2].reason, /invalid or unsupported/);
     assert.match(result.outcomes[3].reason, /not downloaded/);

@@ -117,7 +117,7 @@ function decryptPayload(b64, key) {
   } catch {
     // AES-GCM cannot tell a wrong key from corrupted or tampered data, so say both.
     throw new Error(
-      'Evaluation checkpoint authentication failed: wrong EVAL_CHECKPOINT_KEY (or EVAL_PASSWORD for v1), or the file is corrupted or was modified.',
+      'Evaluation checkpoint could not be authenticated: wrong EVAL_CHECKPOINT_KEY (or EVAL_PASSWORD for v1), or the file is corrupted or was modified.',
     );
   }
   try {
