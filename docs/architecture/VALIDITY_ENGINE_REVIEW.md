@@ -76,3 +76,42 @@ pages={'A':{1:'The ﬁnal ﬂux of TrES-2 b is 0.9 mag. We detect an atmosphere.
 ev=verify_evidence_span({'source_id':'A','page_number':1,'quote':'We detect an atmosphere'},pages)
 print(ev['start_char'],ev['end_char'],repr(pages['A'][1][ev['start_char']:ev['end_char']]))   # V1
 ```
+
+---
+
+## Re-verification — 2026-12-13
+
+**Scope and method.** Read-only. The probes were re-run in a throwaway worktree against the unmodified engine. No
+engine code was changed, and none of the nine recommendations was implemented (approval is still pending).
+
+**Is the engine on main?** No. `src/science/validity.py` exists only on `feat/validity-engine-foundation`, whose tip
+is still `7391dfe5c3b1ef7fcf213b3c3b3c6728340fd454` (unchanged since the original review). Main (`4c1cdc7`) has
+`paper_intelligence.py`, `papers.py` and `research_gaps.py`, which contain their own evidence rules. Those were **not**
+reviewed here. Every finding below therefore applies to the validity branch, and would only apply to main once that
+branch is merged.
+
+**Branch's own tests:** `pytest tests/test_science_validity.py`: 15 passed (re-run today).
+
+| # | Re-run today at `7391dfe` | Result | Status | Severity |
+| --- | --- | --- | --- | --- |
+| V1 | Ligature page, quote "We detect an atmosphere" | Offsets 39-62 slice `' detect an atmosphere.'`; engine **rejects its own offsets** ("outside the referenced page") | Reproduced | High |
+| V2 | `verified`, 1 supporting source, `assessed_by="model"`, `reviewer="model"`, `verification_method="read it"`, `limitations=[]` | Accepted as `verified` | Reproduced | High |
+| V3 | 1 supporter + 1 contradictor | `verified` and `tentative` **accepted** (`supported` was rejected only for lacking a 2nd supporter) | Reproduced | High |
+| V3b | 2 supporters + 1 contradictor, status `supported` | **Accepted**: the contradiction does not constrain `supported` either | Reproduced (new, closes a gap in the V3 probe) | High |
+| V4 | Preprint and journal copy with identical text, ids `arxiv:1` / `doi:10.1/x` | `supported` accepted (counted as two independent sources) | Reproduced | High |
+| V5 | `validate_source_record` is referenced 0 times inside `build_claim_record` | Source records, hence publication status, are never consulted | Confirmed by code reading | Medium |
+| V6 | Quote `"the data"` (8 characters) | `quote_match: True` | Reproduced | Medium |
+| V7 | Quote `"WE DETECT AN ATMOSPHERE"` | Stored as typed, not as the page reads | Reproduced | Low |
+| V8 | Quote spanning a line break | Rejected ("not found") | Reproduced (safe direction) | Low |
+| V9 | `assessed_at="2999-01-01T00:00:00Z"` | Accepted | Reproduced | Low |
+| V10 | Evidence spans carry no `content_sha256` | By construction | Confirmed by code reading | Medium |
+| V11 | No structured uncertainty fields; `limitations` may be empty even for `verified` (shown in V2) | By construction | Confirmed | Medium |
+| V12 | A claim titled "HYPOTHESIS: ..." recorded as `verified`; record has no claim-type field | Accepted | Reproduced | Medium |
+
+**Corrections to the original review.** None of the severities changed. One clarification: V3 originally implied a
+single probe covered all three statuses. It covered `verified` and `tentative`; `supported` is covered by V3b.
+
+**Vocabulary note.** Recommendation 3 proposes a `contested` *status*. The answer-quality rubric
+(`SCIENTIFIC_ANSWER_QUALITY_RUBRIC.md`) instead treats `CONTESTED` as a *flag* so the five-status vocabulary
+(VERIFIED / SUPPORTED / TENTATIVE / CONTRADICTED / UNVERIFIED) stays intact. This needs a decision before either is
+implemented.
