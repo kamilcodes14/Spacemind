@@ -1,4 +1,5 @@
 import {build} from 'esbuild';
+import {resolve} from 'node:path';
 import {mkdir,rm,readFile,writeFile,copyFile,cp} from 'node:fs/promises';
 const url=process.env.SUPABASE_URL?.replace(/\/$/,'');
 const key=process.env.SUPABASE_PUBLISHABLE_KEY||process.env.SUPABASE_ANON_KEY;
@@ -15,7 +16,7 @@ await copyFile('node_modules/pdfjs-dist/build/pdf.worker.mjs','dist/assets/pdf.w
 await build({entryPoints:['frontend/paper-workspace.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',minify:true,outfile:'dist/assets/papers.js'});
 await build({entryPoints:['frontend/universe.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',minify:true,outfile:'dist/assets/universe.js'});
 for(const name of ['app.js','citation-export.js','evidence-view.js','styles.css','logo.png','logo.mp4'])await copyFile('frontend/'+name,'dist/assets/'+name);
-const frameBuild=await build({entryPoints:['frontend/science/python-frame.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',minify:true,write:false,plugins:[{name:'worker-text',setup(b){b.onResolve({filter:/\?text$/},args=>({path:new URL('../frontend/science/'+args.path.replace('./','').replace('?text',''),import.meta.url).pathname,namespace:'worker-text'}));b.onLoad({filter:/.*/,namespace:'worker-text'},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}));}}]});
+const frameBuild=await build({entryPoints:['frontend/science/python-frame.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',minify:true,write:false,plugins:[{name:'worker-text',setup(b){b.onResolve({filter:/\?text$/},args=>({path:resolve(args.resolveDir,args.path.replace('?text','')),namespace:'worker-text'}));b.onLoad({filter:/.*/,namespace:'worker-text'},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}));}}]});
 const frameHTML=`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src blob:; connect-src https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; img-src data:; style-src 'none'; form-action 'none'; base-uri 'none'"><script>${frameBuild.outputFiles[0].text.replaceAll('</script','<\\/script')}</script>`;
 await build({entryPoints:['frontend/science/lab.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',minify:true,outfile:'dist/assets/science.js',define:{__PYTHON_FRAME__:JSON.stringify(frameHTML)}});
 await copyFile('frontend/science/styles.css','dist/assets/science.css');
