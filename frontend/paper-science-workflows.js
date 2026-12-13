@@ -1,6 +1,6 @@
 /**
  * Product workflows for evidence-checked paper intelligence and research gaps.
- * Uses owner-scoped /papers API already exposed by SpaceMindBackend.
+ * Uses owner-scoped /papers API and existing /ask research orchestration.
  */
 import {
   validateExtraction,
@@ -11,7 +11,11 @@ import {
   buildGapReport,
   seedAuthorGapCandidatesFromPages,
   ResearchGapValidationError,
+  assessSearchCoverage,
 } from '../supabase/functions/_shared/research-gaps-validate.js';
+
+/** Matches Paper Library selection limit; never silently truncate. */
+export const MAX_LIBRARY_SELECTION = 6;
 
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);
@@ -20,7 +24,13 @@ const el = (tag, text, cls) => {
   return n;
 };
 
-const request = (path) => window.SpaceMindBackend.request(path, { method: 'GET' });
+const request = (path, body, method = body ? 'POST' : 'GET') =>
+  window.SpaceMindBackend.request(path, {
+    method,
+    ...(body !== undefined && method !== 'GET'
+      ? { body: JSON.stringify(body) }
+      : {}),
+  });
 
 function dialog(title) {
   const d = el('dialog', null, 'research-dialog');
@@ -49,12 +59,21 @@ function normalizePages(p) {
   }));
 }
 
+function assertSelectionLimit(selectedIds) {
+  if (!selectedIds?.length) throw new Error('Select at least one paper.');
+  if (selectedIds.length > MAX_LIBRARY_SELECTION) {
+    throw new Error(
+      `Select at most ${MAX_LIBRARY_SELECTION} papers (Paper Library limit). You selected ${selectedIds.length}.`,
+    );
+  }
+}
+
 function renderIntelligenceReport(host, report) {
   host.append(el('h3', report.metadata?.title || 'Structured extract'));
   host.append(
     el(
       'p',
-      'Schema-valid extract only. scientifically_verified=false. Relatedness uses token overlap, not semantic entailment.',
+      'AI-proposed claims validated against extracted pages. scientifically_verified=false. Relatedness uses token overlap, not semantic entailment.',
       'notice',
     ),
   );
@@ -66,7 +85,9 @@ function renderIntelligenceReport(host, report) {
       const block = el('article', null, 'resource-card');
       block.append(el('p', item.text || String(item)));
       for (const ev of item.evidence || []) {
-        block.append(el('p', `p.${ev.page_number}: “${ev.quote}”`, 'science-note'));
+        block.append(
+          el('p', `p.${ev.page_number}: “${ev.quote}”`, 'science-note'),
+        );
       }
       host.append(block);
     }
@@ -75,13 +96,17 @@ function renderIntelligenceReport(host, report) {
 
 function renderGapReport(host, report) {
   host.append(el('h3', 'Research gap candidates · ' + report.topic));
+  const cov = report.coverage_assessment || {};
   host.append(
     el(
       'p',
-      `Coverage: ${report.coverage_assessment?.status || 'unknown'}. Not confirmed novelty. scientifically_verified=false.`,
+      `Coverage status: ${cov.status || 'unknown'}. ${cov.note || ''} This run is selected-library-only and is not an external literature search; it is insufficient for novelty assessment.`,
       'notice',
     ),
   );
+  if (Array.isArray(cov.reasons) && cov.reasons.length) {
+    for (const r of cov.reasons) host.append(el('p', r, 'science-note'));
+  }
   for (const c of report.candidates || []) {
     const card = el('article', null, 'resource-card');
     card.append(el('p', c.description));
@@ -93,20 +118,110 @@ function renderGapReport(host, report) {
       ),
     );
     for (const ev of c.evidence || []) {
-      card.append(el('p', `${ev.paper_id} p.${ev.page_number}: “${ev.quote}”`, 'science-note'));
+      card.append(
+        el(
+          'p',
+          `${ev.paper_id} p.${ev.page_number}: “${ev.quote}”`,
+          'science-note',
+        ),
+      );
     }
     host.append(card);
   }
-  for (const lim of report.limitations || []) host.append(el('p', lim, 'science-note'));
+  for (const lim of report.limitations || []) {
+    host.append(el('p', lim, 'science-note'));
+  }
+}
+
+/** Extract JSON object from model answer (raw or fenced). */
+export function parseStructuredJson(answer) {
+  if (typeof answer !== 'string' || !answer.trim()) {
+    throw new Error('Empty model response.');
+  }
+  const fenced = answer.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const raw = (fenced ? fenced[1] : answer).trim();
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(raw.slice(start, end + 1));
+    }
+    throw new Error('Model response was not valid structured JSON.');
+  }
+}
+
+export function extractionPayloadFromModel(model, paperMeta) {
+  if (!model || typeof model !== 'object') {
+    throw new Error('Structured extraction object is required.');
+  }
+  const evidence = [];
+  const pushClaimList = (arr, field) => {
+    if (!Array.isArray(arr)) return [];
+    return arr.map((item, i) => {
+      if (typeof item === 'string') {
+        throw new Error(
+          `${field}[${i}] must include a page quote from the paper, not bare text.`,
+        );
+      }
+      const text = (item.text || item.claim || '').trim();
+      const quote = (item.quote || item.evidence_quote || '').trim();
+      const page_number = Number(item.page_number ?? item.page);
+      if (!text || !quote || !Number.isInteger(page_number) || page_number < 1) {
+        throw new Error(
+          `${field}[${i}] needs text, quote, and page_number from the source pages.`,
+        );
+      }
+      const idx = evidence.length;
+      evidence.push({ page_number, quote });
+      return { text, evidence_indices: [idx] };
+    });
+  };
+  return {
+    metadata: {
+      title: paperMeta.title || model.title || 'Untitled',
+      authors: paperMeta.authors || model.authors || ['Unknown'],
+      doi: paperMeta.doi || model.doi || null,
+      abstract: paperMeta.abstract || null,
+    },
+    evidence,
+    findings: pushClaimList(model.findings, 'findings'),
+    methods: pushClaimList(model.methods, 'methods'),
+    limitations: pushClaimList(model.limitations, 'limitations'),
+    conclusions: pushClaimList(model.conclusions, 'conclusions'),
+    objectives: pushClaimList(model.objectives, 'objectives'),
+    research_questions: pushClaimList(
+      model.research_questions,
+      'research_questions',
+    ),
+  };
+}
+
+async function askStructuredExtraction(paperIds, paperTitle) {
+  const chat = await request('/chats', {});
+  if (!chat?.id) throw new Error('Could not open a research chat for extraction.');
+  const question = `For the selected paper(s)${paperTitle ? ` (focus: ${paperTitle})` : ''}, extract structured claims that appear in the supplied evidence only. Return ONLY a JSON object with arrays findings, methods, limitations, conclusions. Each array item must be an object: {"text":"...","quote":"exact substring from evidence","page_number":N}. Do not invent quotes or page numbers. If evidence is insufficient for a field, use []. Do not claim scientific verification.`;
+  const result = await request('/ask', {
+    question,
+    chat_id: chat.id,
+    paper_ids: paperIds,
+    paper_task: 'summary',
+    depth: 'detailed',
+    use_web: false,
+  });
+  return result;
 }
 
 export async function runIntelligenceOnSelection(selectedIds) {
-  if (!selectedIds?.length) throw new Error('Select at least one paper.');
+  assertSelectionLimit(selectedIds);
   const d = dialog('Evidence-checked paper intelligence');
-  d.body.textContent = 'Loading papers and validating structure…';
+  d.body.textContent =
+    'Loading papers and requesting structured extraction via research orchestration…';
   const records = [];
   try {
-    for (const id of selectedIds.slice(0, 3)) {
+    const papers = [];
+    for (const id of selectedIds) {
       const p = await request('/papers/' + id);
       const pages = normalizePages(p);
       if (!pages.some((x) => x.text.trim())) {
@@ -114,32 +229,35 @@ export async function runIntelligenceOnSelection(selectedIds) {
           `“${p.title}” has no extractable text (missing, scanned, or inaccessible PDF).`,
         );
       }
-      const evidence = [];
-      const findings = [];
-      for (const page of pages.slice(0, 5)) {
-        const snippet = page.text.trim().slice(0, 180);
-        if (snippet.length < 20) continue;
-        evidence.push({ page_number: page.page_number, quote: snippet });
-        findings.push({ text: snippet.slice(0, 120), evidence_indices: [evidence.length - 1] });
-        if (findings.length >= 3) break;
-      }
-      if (!findings.length) throw new Error(`Could not form evidence spans for “${p.title}”.`);
-      records.push(
-        validateExtraction(
-          {
-            metadata: {
-              title: p.title || 'Untitled',
-              authors: p.metadata?.authors || ['Unknown'],
-              doi: p.metadata?.doi || null,
-              abstract: p.metadata?.snippet || null,
-            },
-            evidence,
-            findings,
-          },
-          pages,
-        ),
-      );
+      papers.push({ id: p.id, title: p.title, meta: p.metadata, pages });
     }
+
+    for (const paper of papers) {
+      d.body.textContent = `Extracting and validating “${paper.title}”…`;
+      const result = await askStructuredExtraction([paper.id], paper.title);
+      const model = parseStructuredJson(result.answer || '');
+      const payload = extractionPayloadFromModel(model, {
+        title: paper.title,
+        authors: paper.meta?.authors,
+        doi: paper.meta?.doi,
+        abstract: paper.meta?.snippet,
+      });
+      if (
+        !(
+          payload.findings?.length ||
+          payload.methods?.length ||
+          payload.limitations?.length ||
+          payload.conclusions?.length
+        )
+      ) {
+        throw new Error(
+          `No structured claims with page quotes were returned for “${paper.title}”.`,
+        );
+      }
+      const report = validateExtraction(payload, paper.pages);
+      records.push(report);
+    }
+
     d.body.replaceChildren();
     for (const report of records) renderIntelligenceReport(d.body, report);
     if (records.length >= 2) {
@@ -154,46 +272,55 @@ export async function runIntelligenceOnSelection(selectedIds) {
       );
     }
   } catch (e) {
-    d.body.textContent = e instanceof PaperSchemaError || e instanceof Error ? e.message : String(e);
+    d.body.textContent =
+      e instanceof PaperSchemaError || e instanceof Error ? e.message : String(e);
   }
 }
 
 export async function runGapFinderOnSelection(selectedIds) {
-  if (!selectedIds?.length) throw new Error('Select at least one paper.');
-  const d = dialog('Research gap finder');
+  assertSelectionLimit(selectedIds);
+  const d = dialog('Research gap finder (selected library only)');
   d.body.textContent = 'Loading papers…';
   try {
     const papers = [];
-    for (const id of selectedIds.slice(0, 6)) {
+    for (const id of selectedIds) {
       const p = await request('/papers/' + id);
       papers.push({ id: p.id, title: p.title, pages: normalizePages(p) });
     }
     if (papers.every((p) => !p.pages.some((x) => (x.text || '').trim()))) {
       throw new Error('Selected papers have no usable extracted text.');
     }
+
     const topicInput = el('input');
     topicInput.placeholder = 'Research topic or question';
-    topicInput.value = 'Selected library papers';
+    topicInput.value = '';
     topicInput.maxLength = 200;
-    const go = el('button', 'Generate evidence-linked candidates', 'secondary');
+
+    const go = el('button', 'Generate library-only candidates', 'secondary');
     go.type = 'button';
     go.onclick = () => {
       try {
+        const topic =
+          topicInput.value.trim() ||
+          'Topic limited to selected library papers (not an external search)';
         const seeds = seedAuthorGapCandidatesFromPages(papers);
         if (!seeds.length) {
           throw new Error(
-            'No explicit limitation/future-work sentences found in extracted text.',
+            'No author-stated future-work / open-question (or clear limitation) sentences found in extracted text.',
           );
         }
         const report = buildGapReport({
-          topic: topicInput.value.trim() || 'Selected library papers',
-          searched_sources: ['user_library'],
+          topic,
+          searched_sources: [],
           search_date: new Date().toISOString().slice(0, 10),
-          queries: ['user_selected_papers'],
+          queries: [],
           papers,
           candidates: seeds,
           inaccessible_sources: [],
         });
+        report.scope = 'selected_library_only';
+        report.novelty_assessment =
+          'insufficient — no external literature search was performed';
         const host = el('div');
         d.body.append(host);
         host.replaceChildren();
@@ -202,10 +329,11 @@ export async function runGapFinderOnSelection(selectedIds) {
         window.SpaceMindUI?.toast?.(e.message) || alert(e.message);
       }
     };
+
     d.body.replaceChildren(
       el(
         'p',
-        'Candidates are seeded only from author-stated limitation / future-work sentences, then validated. Not scientific verification.',
+        'This workflow only inspects papers already in your library. It does not search external catalogues and cannot support novelty claims. Coverage is recorded as insufficient for literature-wide assessment.',
         'notice',
       ),
       topicInput,
@@ -213,6 +341,10 @@ export async function runGapFinderOnSelection(selectedIds) {
     );
   } catch (e) {
     d.body.textContent =
-      e instanceof ResearchGapValidationError || e instanceof Error ? e.message : String(e);
+      e instanceof ResearchGapValidationError || e instanceof Error
+        ? e.message
+        : String(e);
   }
 }
+
+export { assessSearchCoverage };
