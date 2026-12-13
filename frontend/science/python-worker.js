@@ -1,5 +1,6 @@
 /* Runs only inside an opaque-origin iframe; never in the authenticated app origin. */
 let runtime;
+let scienceModules;
 let outputSize = 0;
 let outputTruncated = false;
 const emit = (type, text) => {
@@ -12,10 +13,27 @@ const emit = (type, text) => {
   }
   postMessage({ type, text });
 };
-async function initialize() {
-  if (runtime) return runtime;
-  importScripts('https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.js');
-  runtime = await loadPyodide({
+let initializing;
+function initialize() {
+  // Cache the in-flight promise and clear it on failure so a failed package load
+  // or module import is retried from scratch instead of leaving a half-built runtime.
+  if (runtime) return Promise.resolve(runtime);
+  initializing ||= startRuntime().then(
+    (ready) => {
+      runtime = ready;
+      return ready;
+    },
+    (error) => {
+      initializing = undefined;
+      throw error;
+    },
+  );
+  return initializing;
+}
+async function startRuntime() {
+  if (typeof loadPyodide !== 'function')
+    importScripts('https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.js');
+  const runtime = await loadPyodide({
     indexURL: 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/',
     stdout: (s) => emit('stdout', s),
     stderr: (s) => emit('stderr', s),
@@ -29,6 +47,13 @@ async function initialize() {
   ]);
   runtime.FS.mkdirTree('/work');
   runtime.FS.chdir('/work');
+  if (!scienceModules?.datasets || !scienceModules?.analysis)
+    throw Error('SpaceMind scientific analysis modules could not be loaded.');
+  runtime.FS.writeFile('/work/spacemind_datasets.py', scienceModules.datasets);
+  runtime.FS.writeFile('/work/spacemind_analysis.py', scienceModules.analysis);
+  await runtime.runPythonAsync(
+    "import sys\nsys.path.insert(0, '/work')\nimport spacemind_datasets, spacemind_analysis",
+  );
   await runtime.runPythonAsync(
     "import matplotlib\nmatplotlib.use('Agg')\nfrom astropy.utils import iers\niers.conf.auto_download = False",
   );
@@ -40,6 +65,12 @@ onmessage = async (e) => {
   outputSize = 0;
   outputTruncated = false;
   try {
+    if (m.type === 'science-modules') {
+      if (!m.modules || typeof m.modules.datasets !== 'string' || typeof m.modules.analysis !== 'string')
+        throw Error('Invalid bundled science modules.');
+      scienceModules = m.modules;
+      return;
+    }
     emit('status', 'Loading scientific Python…');
     const py = await initialize();
     if (m.type === 'upload') {
@@ -50,6 +81,30 @@ onmessage = async (e) => {
         throw Error('Use a simple filename and a file smaller than 64 MB.');
       py.FS.writeFile('/work/' + m.name, new Uint8Array(m.bytes));
       emit('done', 'Uploaded ' + m.name + ' to /work');
+      return;
+    }
+    if (m.type === 'inspect-dataset') {
+      if (
+        typeof m.name !== 'string' ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,120}$/.test(m.name)
+      )
+        throw Error('Choose a dataset with a simple filename.');
+      const stat = py.FS.stat('/work/' + m.name);
+      if (!py.FS.isFile(stat.mode)) throw Error('Upload this dataset to the Python workspace first.');
+      if (m.name.toLowerCase().endsWith('.xlsx')) {
+        emit('status', 'Loading the Excel reader…');
+        await py.runPythonAsync('import micropip\nawait micropip.install("openpyxl==3.1.5")');
+      }
+      py.globals.set('_dataset_filename', m.name);
+      try {
+        const report = await py.runPythonAsync(
+          "import json, math\nfrom spacemind_datasets import inspect_dataset, _records_csv, _records_json, _records_fits, _records_xlsx\nfrom spacemind_analysis import descriptive_statistics\nwith open(_dataset_filename, 'rb') as stream: _raw = stream.read()\n_report = inspect_dataset(_dataset_filename, _raw)\n_parser = {'csv': _records_csv, 'json': _records_json, 'fits': _records_fits, 'xlsx': _records_xlsx}[_report['dataset']['format']]\n_headers, _records = _parser(_raw)\n_analysis = {}\nfor _header in _headers:\n    _numbers = []\n    for _record in _records:\n        _value = _record.get(_header)\n        if isinstance(_value, bool) or _value is None: continue\n        try: _number = float(_value)\n        except (TypeError, ValueError): continue\n        if math.isfinite(_number): _numbers.append(_number)\n    if len(_numbers) >= 2: _analysis[_header] = descriptive_statistics(_numbers)\n_report['analysis'] = {'method': 'SpaceMind descriptive_statistics', 'variance_convention': 'population', 'columns': _analysis}\njson.dumps(_report, allow_nan=False)",
+        );
+        emit('dataset-inspection', report);
+      } finally {
+        py.globals.delete('_dataset_filename');
+      }
+      emit('done', 'Dataset inspected with the SpaceMind Python analysis modules.');
       return;
     }
     if (m.type === 'install') {
