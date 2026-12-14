@@ -366,14 +366,31 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
       ];
     }
     const candidates = orderedPages.map((page) => {
-      const sentences = page.text
+      // Filter repeated running headers/page labels without changing source text.
+      const body = page.text
+        .split(/\r?\n/)
+        .filter((line) => {
+          const value = line.trim();
+          if (!value || /^(?:page\s*)?\d{1,4}$/i.test(value)) return false;
+          if (/^synthetic test paper\s*[—-]\s*not real research\s*\|\s*page\s*\d+/i.test(value)) return false;
+          if (/^(?:copyright|all rights reserved|confidential)\b/i.test(value)) return false;
+          return true;
+        })
+        .join(' ');
+      const sentences = body
         .split(/(?<=[.!?])\s+/)
-        .map((sentence) => sentence.trim())
-        .filter((sentence) => sentence.length >= 40 && sentence.length <= 400);
+        .map((sentence) => sentence.replace(/\s+/g, ' ').trim())
+        .filter((sentence) =>
+          sentence.length >= 55 &&
+          sentence.length <= 400 &&
+          sentence.split(/\s+/).length >= 8 &&
+          !/^synthetic test paper\b/i.test(sentence),
+        );
       const scientific = sentences.filter((sentence) =>
-        /\b(\d|percent|%|sigma|detected|observed|measure|flux|mass|radius|period|we find|result)\b/i.test(sentence),
+        /\b(\d|percent|%|sigma|detected|observed|measure|measured|flux|mass|radius|period|transit|injected|recovered|uncertaint|noise|signal|result|limitation|method|analysis)\b/i.test(sentence),
       );
-      return { page, sentences: scientific.length ? scientific : sentences.slice(0, 1) };
+      // No filler claims: pages containing only headers/artefacts add no claim.
+      return { page, sentences: scientific };
     });
     for (let round = 0; findings.length < maxClaims; round++) {
       let added = false;
