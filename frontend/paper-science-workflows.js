@@ -284,10 +284,10 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
     }
     const claimText =
       typeof claim.claim === 'string'
-        ? claim.claim
-        : typeof claim.text === 'string'
-          ? claim.text
-          : '';
+      ? claim.claim
+      : typeof claim.text === 'string'
+        ? claim.text
+        : '';
     const evid = Array.isArray(claim.evidence) ? claim.evidence : [];
     for (const e of evid) {
       const quote = typeof e.quote === 'string' ? e.quote : '';
