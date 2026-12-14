@@ -34,7 +34,8 @@ export function selectedEvidence(papers, question) {
           ) + (i === 0 ? 0.1 : 0),
       }))
       .sort((a, b) => b.rank - a.rank)
-      .slice(0, 3)
+      // Prefer up to 12 ranked pages so multi-page PDFs retain scientific claims.
+      .slice(0, 12)
       .map((page) => ({
         ...p.metadata,
         title: p.title,
