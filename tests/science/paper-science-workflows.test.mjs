@@ -4,6 +4,8 @@ import {
   parseStructuredJson,
   extractionPayloadFromModel,
   MAX_LIBRARY_SELECTION,
+  EXPLANATION_STYLES,
+  buildExtractionQuestion,
 } from '../../frontend/paper-science-workflows.js';
 import {
   validateExtraction,
@@ -106,4 +108,16 @@ test('validateExtraction rejects quote not present on the cited page', () => {
   // Mutate quote so it no longer matches the page body.
   payload.evidence[0].quote = 'This quote is not on the page at all.';
   assert.throws(() => validateExtraction(payload, pages), PaperSchemaError);
+});
+
+
+test('Simple and Technical explanation choices produce distinct instructions', () => {
+  assert.deepEqual(EXPLANATION_STYLES, ['simple', 'technical']);
+  const simple = buildExtractionQuestion('Demo paper', 'simple');
+  const technical = buildExtractionQuestion('Demo paper', 'technical');
+  assert.match(simple, /plain language for a general reader/);
+  assert.match(technical, /precise scientific terminology/);
+  assert.match(simple, /exact substring from evidence/);
+  assert.match(technical, /exact substring from evidence/);
+  assert.throws(() => buildExtractionQuestion('Demo paper', 'casual'), /Choose either Simple or Technical/);
 });
