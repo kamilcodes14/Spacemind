@@ -196,6 +196,28 @@ test('/ask failure path still yields PDF-text-derived source', () => {
   assert.ok(pages[0].text.includes(report.findings[0].evidence[0].quote));
 });
 
+test('PDF-text fallback distributes evidence across later pages', () => {
+  const pages = [
+    { page_number: 1, text: 'First measured result is 1.1 percent. Second measured result is 1.2 percent. Third measured result is 1.3 percent.' },
+    { page_number: 2, text: 'The analysis reports a mass of 2.4 Earth masses from the fitted model.' },
+    { page_number: 3, text: 'The follow-up observation measures a period of 3.198 days in the synthetic light curve.' },
+  ];
+  const { payload, claimSource } = buildExtractionFromResearchResult(
+    { answer: '', claim_checks: [], citations: [] },
+    { id: 'multi', title: 'Multi-page paper', meta: {} },
+    pages,
+  );
+  assert.equal(claimSource, CLAIM_SOURCE.pdf_page_text);
+  const report = validateExtraction(payload, pages);
+  const citedPages = new Set(report.findings.flatMap((item) => item.evidence.map((ev) => ev.page_number)));
+  assert.deepEqual([...citedPages].sort(), [1, 2, 3]);
+  for (const item of report.findings) {
+    for (const ev of item.evidence) {
+      assert.ok(pages.find((page) => page.page_number === ev.page_number).text.includes(ev.quote));
+    }
+  }
+});
+
 test('validateExtraction rejects quote not present on the cited page', () => {
   const pages = [{ page_number: 1, text: 'We find a transit depth of 1.2 percent.' }];
   const payload = extractionPayloadFromModel(
