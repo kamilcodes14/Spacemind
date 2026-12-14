@@ -5,6 +5,10 @@ import {
   extractionPayloadFromModel,
   MAX_LIBRARY_SELECTION,
 } from '../../frontend/paper-science-workflows.js';
+import {
+  validateExtraction,
+  PaperSchemaError,
+} from '../../supabase/functions/_shared/paper-intelligence-validate.js';
 
 test('parseStructuredJson accepts fenced JSON', () => {
   const obj = parseStructuredJson('```json\n{"findings":[]}\n```');
@@ -41,4 +45,65 @@ test('extractionPayloadFromModel maps claims with evidence indices', () => {
 
 test('library selection limit is explicit', () => {
   assert.equal(MAX_LIBRARY_SELECTION, 6);
+});
+
+test('parseStructuredJson rejects empty and non-json', () => {
+  assert.throws(() => parseStructuredJson(''), /Empty model response/);
+  assert.throws(() => parseStructuredJson('not json at all'), /not valid structured JSON/);
+});
+
+test('extractionPayloadFromModel rejects invalid page numbers', () => {
+  assert.throws(
+    () =>
+      extractionPayloadFromModel(
+        {
+          findings: [
+            {
+              text: 'Transit depth is 1.2 percent.',
+              quote: 'We find a transit depth of 1.2 percent.',
+              page_number: 0,
+            },
+          ],
+        },
+        { title: 'Demo' },
+      ),
+    /page_number/,
+  );
+});
+
+test('extractionPayloadFromModel rejects missing quote', () => {
+  assert.throws(
+    () =>
+      extractionPayloadFromModel(
+        {
+          findings: [
+            {
+              text: 'Transit depth is 1.2 percent.',
+              page_number: 1,
+            },
+          ],
+        },
+        { title: 'Demo' },
+      ),
+    /quote/,
+  );
+});
+
+test('validateExtraction rejects quote not present on the cited page', () => {
+  const pages = [{ page_number: 1, text: 'We find a transit depth of 1.2 percent.' }];
+  const payload = extractionPayloadFromModel(
+    {
+      findings: [
+        {
+          text: 'Transit depth is 1.2 percent.',
+          quote: 'We find a transit depth of 1.2 percent.',
+          page_number: 1,
+        },
+      ],
+    },
+    { title: 'Demo', authors: ['A'] },
+  );
+  // Mutate quote so it no longer matches the page body.
+  payload.evidence[0].quote = 'This quote is not on the page at all.';
+  assert.throws(() => validateExtraction(payload, pages), PaperSchemaError);
 });
