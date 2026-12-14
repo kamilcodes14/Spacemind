@@ -346,34 +346,50 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
   const researchGrounded = evidence.length > 0;
 
   if (!findings.length && !methods.length && !limitations.length) {
-    for (const page of pages) {
-      const text = page.text || '';
-      if (text.trim().length < 40) continue;
-      const sentences = text.split(/(?<=[.!?])\s+/);
-      for (const sentence of sentences) {
-        const s = sentence.trim();
-        if (s.length < 40 || s.length > 400) continue;
-        if (
-          !/\b(\d|percent|%|sigma|detected|observed|measure|flux|mass|radius|period|we find|result)\b/i.test(
-            s,
-          )
-        ) {
-          continue;
-        }
-        pushClaim(s.slice(0, 200), s, page.page_number, findings);
-        if (findings.length >= 6) break;
-      }
-      if (findings.length >= 6) break;
+    // Page-text fallback must not let the first page crowd later pages out.
+    // Sample across the document, then take claims round-robin by page.
+    // Quotes remain verbatim and are still checked by validateExtraction.
+    const usablePages = pages.filter(
+      (page) => typeof page.text === 'string' && page.text.trim().length >= 40,
+    );
+    const maxClaims = 12;
+    let orderedPages = usablePages;
+    if (usablePages.length > maxClaims) {
+      const sampled = new Set(
+        Array.from({ length: maxClaims }, (_, i) =>
+          Math.round((i * (usablePages.length - 1)) / (maxClaims - 1)),
+        ),
+      );
+      orderedPages = [
+        ...usablePages.filter((_, i) => sampled.has(i)),
+        ...usablePages.filter((_, i) => !sampled.has(i)),
+      ];
     }
-  }
-
-  if (!findings.length && !methods.length && !limitations.length) {
-    for (const page of pages) {
-      const text = (page.text || '').trim();
-      if (text.length < 40) continue;
-      const quote = text.slice(0, Math.min(220, text.length));
-      pushClaim(quote, quote, page.page_number, findings);
-      if (findings.length >= 4) break;
+    const candidates = orderedPages.map((page) => {
+      const sentences = page.text
+        .split(/(?<=[.!?])\\s+/)
+        .map((sentence) => sentence.trim())
+        .filter((sentence) => sentence.length >= 40 && sentence.length <= 400);
+      const scientific = sentences.filter((sentence) =>
+        /\\b(\\d|percent|%|sigma|detected|observed|measure|flux|mass|radius|period|we find|result)\\b/i.test(sentence),
+      );
+      return { page, sentences: scientific.length ? scientific : sentences.slice(0, 1) };
+    });
+    for (let round = 0; findings.length < maxClaims; round++) {
+      let added = false;
+      for (const entry of candidates) {
+        const sentence = entry.sentences[round];
+        if (!sentence) continue;
+        pushClaim(
+          sentence.slice(0, 200),
+          sentence,
+          entry.page.page_number,
+          findings,
+        );
+        added = true;
+        if (findings.length >= maxClaims) break;
+      }
+      if (!added) break;
     }
   }
 
