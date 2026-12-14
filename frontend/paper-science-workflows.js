@@ -73,12 +73,24 @@ function assertSelectionLimit(selectedIds) {
   }
 }
 
+export const CLAIM_SOURCE = Object.freeze({
+  research_grounded: 'research_grounded',
+  pdf_page_text: 'pdf_page_text',
+});
+
+export function claimSourceNotice(claimSource) {
+  if (claimSource === CLAIM_SOURCE.pdf_page_text) {
+    return 'PDF-text-derived fallback: claims were extracted from page text because the research response had no usable claim_checks or citation quotes. scientifically_verified=false. Quotes must still match extracted pages.';
+  }
+  return 'AI-assisted claims grounded against extracted pages via research claim_checks/citations. scientifically_verified=false. Relatedness uses token overlap, not semantic entailment.';
+}
+
 function renderIntelligenceReport(host, report, extra = {}) {
   host.append(el('h3', report.metadata?.title || 'Structured extract'));
   host.append(
     el(
       'p',
-      'AI-assisted claims validated against extracted pages. scientifically_verified=false. Relatedness uses token overlap, not semantic entailment.',
+      claimSourceNotice(extra.claimSource),
       'notice',
     ),
   );
@@ -284,10 +296,10 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
     }
     const claimText =
       typeof claim.claim === 'string'
-      ? claim.claim
-      : typeof claim.text === 'string'
-        ? claim.text
-        : '';
+        ? claim.claim
+        : typeof claim.text === 'string'
+          ? claim.text
+          : '';
     const evid = Array.isArray(claim.evidence) ? claim.evidence : [];
     for (const e of evid) {
       const quote = typeof e.quote === 'string' ? e.quote : '';
@@ -331,6 +343,8 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
     }
   }
 
+  const researchGrounded = evidence.length > 0;
+
   if (!findings.length && !methods.length && !limitations.length) {
     for (const page of pages) {
       const text = page.text || '';
@@ -369,18 +383,25 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
     );
   }
 
+  const claimSource = researchGrounded
+    ? CLAIM_SOURCE.research_grounded
+    : CLAIM_SOURCE.pdf_page_text;
+
   return {
-    metadata: {
-      title: paper.title || 'Untitled',
-      authors: paper.meta?.authors || ['Unknown'],
-      doi: paper.meta?.doi || null,
-      abstract: paper.meta?.snippet || null,
+    payload: {
+      metadata: {
+        title: paper.title || 'Untitled',
+        authors: paper.meta?.authors || ['Unknown'],
+        doi: paper.meta?.doi || null,
+        abstract: paper.meta?.snippet || null,
+      },
+      evidence,
+      findings,
+      methods,
+      limitations,
+      conclusions,
     },
-    evidence,
-    findings,
-    methods,
-    limitations,
-    conclusions,
+    claimSource,
   };
 }
 
@@ -451,7 +472,7 @@ export async function runIntelligenceOnSelection(selectedIds) {
           result = { answer: '', claim_checks: [], citations: [] };
         }
 
-        const payload = buildExtractionFromResearchResult(
+        const { payload, claimSource } = buildExtractionFromResearchResult(
           result,
           paper,
           paper.pages,
@@ -460,6 +481,7 @@ export async function runIntelligenceOnSelection(selectedIds) {
         records.push({
           report,
           summary: result?.answer || '',
+          claimSource,
           askError: askError ? String(askError.message || askError) : null,
         });
       }
@@ -468,17 +490,17 @@ export async function runIntelligenceOnSelection(selectedIds) {
       body.append(
         el('p', `Explanation style: ${explanationStyle}.`, 'science-note'),
       );
-      for (const { report, summary, askError } of records) {
+      for (const { report, summary, claimSource, askError } of records) {
         if (askError) {
           body.append(
             el(
               'p',
-              `Research service notice: ${askError}. Page-grounded claims were built from extracted PDF text.`,
+              `Research service notice: ${askError}. Page-grounded claims were built from extracted PDF text (PDF-text-derived fallback).`,
               'notice',
             ),
           );
         }
-        renderIntelligenceReport(body, report, { summary });
+        renderIntelligenceReport(body, report, { summary, claimSource });
       }
       if (records.length >= 2) {
         const cmp = comparePapers(records.map((r) => r.report));
