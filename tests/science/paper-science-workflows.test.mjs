@@ -8,6 +8,8 @@ import {
   buildExtractionQuestion,
   locateQuoteOnPages,
   buildExtractionFromResearchResult,
+  CLAIM_SOURCE,
+  claimSourceNotice,
 } from '../../frontend/paper-science-workflows.js';
 import {
   validateExtraction,
@@ -76,7 +78,7 @@ test('locateQuoteOnPages finds exact quotes', () => {
   assert.equal(hit.page_number, 2);
 });
 
-test('buildExtractionFromResearchResult grounds claim_checks against pages', () => {
+test('usable AI claim_checks keep research_grounded label and AI-assisted notice', () => {
   const pages = [
     {
       page_number: 1,
@@ -106,7 +108,14 @@ test('buildExtractionFromResearchResult grounds claim_checks against pages', () 
       },
     ],
   };
-  const payload = buildExtractionFromResearchResult(result, paper, pages);
+  const { payload, claimSource } = buildExtractionFromResearchResult(
+    result,
+    paper,
+    pages,
+  );
+  assert.equal(claimSource, CLAIM_SOURCE.research_grounded);
+  assert.match(claimSourceNotice(claimSource), /AI-assisted/);
+  assert.doesNotMatch(claimSourceNotice(claimSource), /PDF-text-derived fallback/);
   const report = validateExtraction(payload, pages);
   assert.equal(report.validation?.scientifically_verified, false);
   assert.ok(report.findings.length >= 1);
@@ -114,7 +123,7 @@ test('buildExtractionFromResearchResult grounds claim_checks against pages', () 
   assert.ok(pages[0].text.includes(report.findings[0].evidence[0].quote));
 });
 
-test('buildExtractionFromResearchResult falls back to PDF page text when AI claims missing', () => {
+test('/ask success with empty claim_checks uses PDF-text-derived fallback label', () => {
   const pages = [
     {
       page_number: 3,
@@ -122,14 +131,68 @@ test('buildExtractionFromResearchResult falls back to PDF page text when AI clai
     },
   ];
   const paper = { id: 'p2', title: 'Fallback Paper', meta: {} };
-  const payload = buildExtractionFromResearchResult(
+  const { payload, claimSource } = buildExtractionFromResearchResult(
+    { answer: 'No structured claims available.', claim_checks: [], citations: [] },
+    paper,
+    pages,
+  );
+  assert.equal(claimSource, CLAIM_SOURCE.pdf_page_text);
+  assert.match(claimSourceNotice(claimSource), /PDF-text-derived fallback/);
+  assert.doesNotMatch(claimSourceNotice(claimSource), /^AI-assisted/);
+  const report = validateExtraction(payload, pages);
+  assert.ok(report.findings.length >= 1);
+  assert.equal(report.findings[0].evidence[0].page_number, 3);
+  assert.ok(pages[0].text.includes(report.findings[0].evidence[0].quote));
+  assert.equal(report.validation?.scientifically_verified, false);
+});
+
+test('/ask success with mismatched unusable quotes falls back to PDF text', () => {
+  const pages = [
+    {
+      page_number: 4,
+      text: 'We measure a mass of 3.2 M_earth with a 12-day orbital period.',
+    },
+  ];
+  const paper = { id: 'p3', title: 'Mismatch Paper', meta: {} };
+  const { payload, claimSource } = buildExtractionFromResearchResult(
+    {
+      answer: 'Something [1].',
+      claim_checks: [
+        {
+          status: 'supported',
+          claim: 'Fabricated claim.',
+          evidence: [{ citation: 1, quote: 'This quote does not appear on any page.' }],
+        },
+      ],
+      citations: [{ doc_id: 'p3', page: 4, snippet: pages[0].text }],
+    },
+    paper,
+    pages,
+  );
+  assert.equal(claimSource, CLAIM_SOURCE.pdf_page_text);
+  assert.match(claimSourceNotice(claimSource), /PDF-text-derived fallback/);
+  const report = validateExtraction(payload, pages);
+  assert.ok(report.findings.length >= 1);
+  assert.ok(pages[0].text.includes(report.findings[0].evidence[0].quote));
+});
+
+test('/ask failure path still yields PDF-text-derived source', () => {
+  const pages = [
+    {
+      page_number: 2,
+      text: 'We detect a secondary eclipse depth of 0.15 percent in the infrared band.',
+    },
+  ];
+  const paper = { id: 'p4', title: 'Ask Failed Paper', meta: {} };
+  const { payload, claimSource } = buildExtractionFromResearchResult(
     { answer: '', claim_checks: [], citations: [] },
     paper,
     pages,
   );
+  assert.equal(claimSource, CLAIM_SOURCE.pdf_page_text);
+  assert.match(claimSourceNotice(claimSource), /PDF-text-derived fallback/);
   const report = validateExtraction(payload, pages);
-  assert.ok(report.findings.length >= 1);
-  assert.equal(report.findings[0].evidence[0].page_number, 3);
+  assert.equal(report.validation?.scientifically_verified, false);
   assert.ok(pages[0].text.includes(report.findings[0].evidence[0].quote));
 });
 
