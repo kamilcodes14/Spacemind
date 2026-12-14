@@ -8,6 +8,7 @@
 import {
   validateExtraction,
   comparePapers,
+  claimSupportedByQuote,
   PaperSchemaError,
 } from '../supabase/functions/_shared/paper-intelligence-validate.js';
 import {
@@ -269,6 +270,10 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
       ? { page_number: hintedPage.page_number, quote }
       : locateQuoteOnPages(quote, pages);
     if (!located) return;
+    // Do not emit a claim when its attached quote fails even the conservative
+    // relatedness screen. The validator remains strict; this prevents one bad
+    // AI claim from invalidating otherwise usable, page-grounded findings.
+    if (!claimSupportedByQuote(text || located.quote, located.quote)) return;
     const idx = evidence.length;
     evidence.push({
       page_number: located.page_number,
