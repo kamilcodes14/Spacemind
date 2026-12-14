@@ -83,7 +83,7 @@ function renderIntelligenceReport(host, report, extra = {}) {
     ),
   );
   if (extra.summary) {
-    host.append(el('h4', 'Research summary (prose)');
+    host.append(el('h4', 'Research summary (prose)'));
     host.append(el('p', extra.summary));
   }
   for (const field of ['methods', 'findings', 'limitations', 'conclusions']) {
