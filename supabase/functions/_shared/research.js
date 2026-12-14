@@ -277,10 +277,15 @@ function quickReply(question) {
     return 'I’m SpaceMind, an AI assistant focused on space and astronomy. I can help with research, explain ideas, or just have a normal conversation.';
   return null;
 }
-const ASTRONOMY_TERMS = /\\b(?:sun|solar system|moon|earth|mercury|venus|mars|jupiter|saturn|uranus|neptune|pluto|planet|exoplanet|star|stars|galaxy|galaxies|milky way|nebula|black hole|white dwarf|neutron star|pulsar|supernova|asteroid|comet|meteor|meteorite|orbit|eclipse|gravity|cosmology|astronomy|astrophysics|universe|telescope|nasa|jwst|webb telescope|hubble|spacecraft|space station|rocket|constellation|dark matter|dark energy)\\b/i;
-function isDirectAstronomyQuestion(question) {
+const ASTRONOMY_TERMS = /\b(?:sun|solar system|moon|earth|mercury|venus|mars|jupiter|saturn|uranus|neptune|pluto|planet|exoplanet|star|stars|galaxy|galaxies|milky way|nebula|black hole|white dwarf|neutron star|pulsar|supernova|asteroid|comet|meteor|meteorite|orbit|eclipse|gravity|cosmology|astronomy|astrophysics|universe|telescope|nasa|jwst|webb telescope|hubble|spacecraft|space station|rocket|constellation|dark matter|dark energy)\b/i;
+// Questions that ask for a calculation or an explicit NASA data fetch must still reach the
+// conversation router so it can choose a replayable science tool instead of paper retrieval.
+const COMPUTATION_REQUEST =
+  /\b(?:calculate|compute|hohmann|delta-?v)\b|\d(?:\.\d+)?\s*(?:km\^?3?\/s\^?2?|km\/s|m\/s|km|au|kg|minutes?|hours?)\b/i;
+export function isDirectAstronomyQuestion(question) {
+  if (explicitAsteroidRequest(question) || COMPUTATION_REQUEST.test(question)) return false;
   return ASTRONOMY_TERMS.test(question) ||
-    /^\\s*(?:what|who|where|when|why|how)\\b.{0,80}\\b(?:planet|star|sun|moon|galaxy|universe|black hole|nebula|comet|asteroid)\\b/i.test(question);
+    /^\s*(?:what|who|where|when|why|how)\b.{0,80}\b(?:planet|star|sun|moon|galaxy|universe|black hole|nebula|comet|asteroid)\b/i.test(question);
 }
 async function routeConversation(question, history, env, fetcher) {
   const asteroidTool = explicitAsteroidRequest(question);
@@ -506,7 +511,7 @@ export async function research(input, history, deps) {
       warnings.push('Some research sources were unavailable.');
     }
     const fresh =
-      /\\b(latest|today|recent|this week|new discovery|current)\\b/i.test(input.question);
+      /\b(latest|today|recent|this week|new discovery|current)\b/i.test(input.question);
     const initialCoverage = evidenceCoverage(query, sources);
     const weakEvidence = !sources.length || initialCoverage.coverage === null || initialCoverage.coverage < 0.55;
     if (input.useWeb === null && (weakEvidence || fresh)) {

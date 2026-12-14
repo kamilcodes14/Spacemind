@@ -7,7 +7,7 @@ import {
 const cases = [
   { id: 'q1', question: 'First question', mode: 'auto' },
   { id: 'q2', question: 'Second question', mode: 'auto' },
-  { id: 'q3', question: 'Third question', mode: 'auto' },
+  { id: 'q3', question: 'Third question', mode: 'web' },
 ];
 const expected = {
   target: 'https://example.supabase.co',
@@ -18,7 +18,7 @@ const expected = {
   representativeSample: ['q1'],
 };
 const success = id => ({
-  id, question: cases.find(item => item.id === id).question, mode: 'auto',
+  id, question: cases.find(item => item.id === id).question, mode: cases.find(item => item.id === id).mode,
   answer: 'Captured answer', citations: [], review_valid: false,
 });
 
@@ -48,6 +48,31 @@ test('checkpoint from another deployed backend starts a clean baseline', () => {
   assert.equal(result.report.results.length, 0);
 });
 
+test('dataset hash mismatch starts a clean baseline', () => {
+  const report = createReport(expected);
+  report.results = [success('q1')];
+  const result = restoreReport(report, { ...expected, datasetHash: 'other-hash' }, cases);
+  assert.equal(result.resumed, false);
+  assert.match(result.reason, /dataset_sha256/);
+  assert.equal(result.report.results.length, 0);
+});
+
+test('rubric version mismatch starts a clean baseline', () => {
+  const report = createReport(expected);
+  report.results = [success('q1')];
+  const result = restoreReport(report, { ...expected, rubricVersion: 'research-review-v1' }, cases);
+  assert.equal(result.resumed, false);
+  assert.match(result.reason, /rubric_version/);
+});
+
+test('target mismatch starts a clean baseline', () => {
+  const report = createReport(expected);
+  report.results = [success('q1')];
+  const result = restoreReport(report, { ...expected, target: 'https://other.supabase.co' }, cases);
+  assert.equal(result.resumed, false);
+  assert.match(result.reason, /target/);
+});
+
 test('failed rows remain pending and can be replaced by successful captures', () => {
   const report = createReport(expected);
   report.results = [{ id: 'q1', mode: 'auto', error: 'Research HTTP 503' }];
@@ -64,6 +89,15 @@ test('checkpoint rejects duplicate and unknown question IDs', () => {
   const unknown = createReport(expected);
   unknown.results = [{ ...success('q1'), id: 'not-a-case' }];
   assert.throws(() => restoreReport(unknown, expected, cases), /unknown/);
+});
+
+test('checkpoint rejects question text or mode mismatch', () => {
+  const badMode = createReport(expected);
+  badMode.results = [{ ...success('q1'), mode: 'web' }];
+  assert.throws(() => restoreReport(badMode, expected, cases), /identity\/mode mismatch/);
+  const badQuestion = createReport(expected);
+  badQuestion.results = [{ ...success('q1'), question: 'Tampered question' }];
+  assert.throws(() => restoreReport(badQuestion, expected, cases), /identity\/mode mismatch/);
 });
 
 test('complete means all 50 (or all supplied) cases have captured answers', () => {
