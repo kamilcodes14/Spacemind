@@ -228,7 +228,7 @@ async function askStructuredExtraction(paperIds, paperTitle, explanationStyle) {
 
 export async function runIntelligenceOnSelection(selectedIds) {
   assertSelectionLimit(selectedIds);
-  const d = dialog('Evidence-checked paper intelligence');
+  const { dialog: modal, body } = dialog('Evidence-checked paper intelligence');
   const intro = el(
     'p',
     'Choose an explanation style. Both options keep claims tied to exact quotes and page numbers from your uploaded papers.',
@@ -242,12 +242,12 @@ export async function runIntelligenceOnSelection(selectedIds) {
   simple.setAttribute('aria-label', 'Choose Simple explanations');
   technical.setAttribute('aria-label', 'Choose Technical explanations');
   choices.append(simple, technical);
-  d.body.replaceChildren(intro, choices);
+  body.replaceChildren(intro, choices);
 
   const startExtraction = async (explanationStyle) => {
     simple.disabled = true;
     technical.disabled = true;
-    d.body.textContent =
+    body.textContent =
       `Loading papers for ${explanationStyle} explanations and requesting evidence-checked extraction…`;
     const records = [];
     try {
@@ -264,7 +264,7 @@ export async function runIntelligenceOnSelection(selectedIds) {
       }
 
       for (const paper of papers) {
-        d.body.textContent = `Extracting and validating “${paper.title}” (${explanationStyle})…`;
+        body.textContent = `Extracting and validating “${paper.title}” (${explanationStyle})…`;
         const result = await askStructuredExtraction(
           [paper.id],
           paper.title,
@@ -293,13 +293,13 @@ export async function runIntelligenceOnSelection(selectedIds) {
         records.push(report);
       }
 
-      d.body.replaceChildren();
-      d.body.append(el('p', `Explanation style: ${explanationStyle}.`, 'science-note'));
-      for (const report of records) renderIntelligenceReport(d.body, report);
+      body.replaceChildren();
+      body.append(el('p', `Explanation style: ${explanationStyle}.`, 'science-note'));
+      for (const report of records) renderIntelligenceReport(body, report);
       if (records.length >= 2) {
         const cmp = comparePapers(records);
-        d.body.append(el('h3', 'Structural comparison'));
-        d.body.append(
+        body.append(el('h3', 'Structural comparison'));
+        body.append(
           el(
             'p',
             `Compared ${cmp.papers.join(' · ')}. scientifically_verified=${cmp.scientifically_verified}.`,
@@ -308,7 +308,7 @@ export async function runIntelligenceOnSelection(selectedIds) {
         );
       }
     } catch (e) {
-      d.body.textContent =
+      body.textContent =
         e instanceof PaperSchemaError || e instanceof Error ? e.message : String(e);
     }
   };
