@@ -218,6 +218,26 @@ test('PDF-text fallback distributes evidence across later pages', () => {
   }
 });
 
+test('PDF-text fallback filters running headers and low-information fragments', () => {
+  const pages = [
+    { page_number: 1, text: 'Synthetic test paper — not real research | Page 1 A Controlled Test of Seasonal Light-Curve Measurements.\nWe injected a periodic dimming signal with a period of 3.200 days and a nominal depth of 1.20 percent.\nA simple box-shaped transit search recovered a period of 3.198 days.' },
+    { page_number: 2, text: 'Synthetic test paper — not real research | Page 2 3.\nAnalysis method We searched trial periods from 2.5 to 4.0 days in increments of 0.001 days.\nFor each trial period, a box-shaped transit template was fitted to the phase-folded flux series.' },
+    { page_number: 3, text: 'Synthetic test paper — not real research | Page 3 5.\nIt does not include stellar flares, spot modulation, data gaps, correlated noise, limb darkening, dilution, or uncertainty in stellar radius.\nConclusion In this synthetic example, a signal injected with a period of 3.200 days and depth of 1.20 percent was recovered at 3.198 days and 1.17 percent, respectively.' },
+  ];
+  const { payload, claimSource } = buildExtractionFromResearchResult(
+    { answer: '', claim_checks: [], citations: [] },
+    { id: 'fixture', title: 'Synthetic fixture', meta: {} },
+    pages,
+  );
+  assert.equal(claimSource, CLAIM_SOURCE.pdf_page_text);
+  const report = validateExtraction(payload, pages);
+  const texts = report.findings.map((item) => item.text);
+  assert.ok(texts.some((value) => /3\.198 days/.test(value)));
+  assert.ok(texts.every((value) => !/Synthetic test paper|Page [123] [35]?$/.test(value)));
+  const citedPages = new Set(report.findings.flatMap((item) => item.evidence.map((ev) => ev.page_number)));
+  assert.deepEqual([...citedPages].sort(), [1, 2, 3]);
+});
+
 test('validateExtraction rejects quote not present on the cited page', () => {
   const pages = [{ page_number: 1, text: 'We find a transit depth of 1.2 percent.' }];
   const payload = extractionPayloadFromModel(
