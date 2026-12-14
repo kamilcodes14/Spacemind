@@ -74,7 +74,21 @@ test('compare requires validated records and keeps verified false', () => {
   assert.equal(cmp.scientifically_verified, false);
 });
 
-test('token overlap is heuristic', () => {
+test('token overlap requires substantial claim coverage', () => {
   assert.equal(claimSupportedByQuote('transit depth percent', 'transit depth of 1.2 percent'), true);
   assert.equal(claimSupportedByQuote('black hole spin', 'Future work needs larger samples'), false);
+  assert.equal(
+    claimSupportedByQuote(
+      'A box-shaped transit search recovered a period of 3.198 days',
+      'The box-shaped template is a simplification of a physical transit light curve.',
+    ),
+    false,
+  );
+  assert.equal(
+    claimSupportedByQuote(
+      'The injected transit depth was 0.0120 in fractional flux equivalent to 1.20 percent',
+      'The transit search used a box-shaped template to identify periodic dips.',
+    ),
+    false,
+  );
 });
