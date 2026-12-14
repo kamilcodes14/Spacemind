@@ -64,6 +64,31 @@ test('buildExtractionQuestion does not request invalid depth detailed', () => {
   assert.doesNotMatch(q, /depth.*detailed/i);
 });
 
+test('research citation page hint wins when the same quote appears on multiple pages', () => {
+  const quote = 'A simple box-shaped transit search recovered a period of 3.198 days.';
+  const pages = [
+    { page_number: 1, text: quote },
+    { page_number: 2, text: quote },
+  ];
+  const { payload } = buildExtractionFromResearchResult(
+    {
+      answer: '',
+      claim_checks: [
+        {
+          status: 'supported',
+          claim: 'The recovered period was 3.198 days.',
+          evidence: [{ quote, citation: 1 }],
+        },
+      ],
+      citations: [{ page: 2, supporting_quotes: [] }],
+    },
+    { id: 'paper-1', title: 'Repeated quote test', meta: {} },
+    pages,
+  );
+  assert.equal(payload.evidence[0].page_number, 2);
+  assert.equal(payload.evidence[0].quote, quote);
+});
+
 test('locateQuoteOnPages finds exact quotes', () => {
   const pages = [
     {
