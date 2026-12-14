@@ -367,7 +367,7 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
     }
     const candidates = orderedPages.map((page) => {
       const sentences = page.text
-        .split(/(?<=[.!?])\\s+/)
+        .split(/(?<=[.!?])\s+/)
         .map((sentence) => sentence.trim())
         .filter((sentence) => sentence.length >= 40 && sentence.length <= 400);
       const scientific = sentences.filter((sentence) =>
