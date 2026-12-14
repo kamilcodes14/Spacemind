@@ -238,6 +238,17 @@ test('PDF-text fallback filters running headers and low-information fragments', 
   assert.deepEqual([...citedPages].sort(), [1, 2, 3]);
 });
 
+test('quote matching rejects clipped partial quotations', () => {
+  const pages = [
+    { page_number: 1, text: 'We present a small simulated dataset for testing.' },
+  ];
+  assert.equal(locateQuoteOnPages('present a small simulated dataset', pages), null);
+  assert.deepEqual(
+    locateQuoteOnPages('We present a small simulated dataset for testing.', pages),
+    { page_number: 1, quote: 'We present a small simulated dataset for testing.' },
+  );
+});
+
 test('validateExtraction rejects quote not present on the cited page', () => {
   const pages = [{ page_number: 1, text: 'We find a transit depth of 1.2 percent.' }];
   const payload = extractionPayloadFromModel(
