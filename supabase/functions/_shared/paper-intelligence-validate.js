@@ -37,7 +37,11 @@ export function claimSupportedByQuote(claim, quote) {
   const ct = tokens(claim);
   const qt = tokens(quote);
   if (!ct.size || !qt.size) return false;
-  const need = ct.size <= 3 ? 1 : Math.max(1, Math.floor(ct.size / 3));
+  // Prefer precision over recall: a single shared topic word must not make
+  // an unrelated passage look like evidence. Short claims must match every
+  // meaningful token; longer claims need at least 60% overlap.
+  const need =
+    ct.size <= 2 ? ct.size : Math.max(2, Math.ceil(ct.size * 0.6));
   let n = 0;
   for (const t of ct) if (qt.has(t)) n++;
   return n >= need;
