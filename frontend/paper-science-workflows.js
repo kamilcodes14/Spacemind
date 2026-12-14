@@ -198,10 +198,23 @@ export function extractionPayloadFromModel(model, paperMeta) {
   };
 }
 
-async function askStructuredExtraction(paperIds, paperTitle) {
+export const EXPLANATION_STYLES = Object.freeze(['simple', 'technical']);
+
+export function buildExtractionQuestion(paperTitle, explanationStyle) {
+  if (!EXPLANATION_STYLES.includes(explanationStyle)) {
+    throw new Error('Choose either Simple or Technical explanation style.');
+  }
+  const styleInstruction =
+    explanationStyle === 'simple'
+      ? 'Explain each extracted claim in plain language for a general reader. Avoid unnecessary jargon; briefly define essential scientific terms without changing the claim.'
+      : 'Use precise scientific terminology and a technically detailed explanation suitable for a research audience. Preserve units, uncertainty, assumptions, and distinctions in the source.';
+  return `For the selected paper(s)${paperTitle ? ` (focus: ${paperTitle})` : ''}, extract structured claims that appear in the supplied evidence only. ${styleInstruction} Return ONLY a JSON object with arrays findings, methods, limitations, conclusions. Each array item must be an object: {"text":"...","quote":"exact substring from evidence","page_number":N}. Do not invent quotes or page numbers. If evidence is insufficient for a field, use []. Do not claim scientific verification.`;
+}
+
+async function askStructuredExtraction(paperIds, paperTitle, explanationStyle) {
   const chat = await request('/chats', {});
   if (!chat?.id) throw new Error('Could not open a research chat for extraction.');
-  const question = `For the selected paper(s)${paperTitle ? ` (focus: ${paperTitle})` : ''}, extract structured claims that appear in the supplied evidence only. Return ONLY a JSON object with arrays findings, methods, limitations, conclusions. Each array item must be an object: {"text":"...","quote":"exact substring from evidence","page_number":N}. Do not invent quotes or page numbers. If evidence is insufficient for a field, use []. Do not claim scientific verification.`;
+  const question = buildExtractionQuestion(paperTitle, explanationStyle);
   const result = await request('/ask', {
     question,
     chat_id: chat.id,
@@ -216,67 +229,93 @@ async function askStructuredExtraction(paperIds, paperTitle) {
 export async function runIntelligenceOnSelection(selectedIds) {
   assertSelectionLimit(selectedIds);
   const d = dialog('Evidence-checked paper intelligence');
-  d.body.textContent =
-    'Loading papers and requesting structured extraction via research orchestration…';
-  const records = [];
-  try {
-    const papers = [];
-    for (const id of selectedIds) {
-      const p = await request('/papers/' + id);
-      const pages = normalizePages(p);
-      if (!pages.some((x) => x.text.trim())) {
-        throw new Error(
-          `“${p.title}” has no extractable text (missing, scanned, or inaccessible PDF).`,
-        );
-      }
-      papers.push({ id: p.id, title: p.title, meta: p.metadata, pages });
-    }
+  const intro = el(
+    'p',
+    'Choose an explanation style. Both options keep claims tied to exact quotes and page numbers from your uploaded papers.',
+    'notice',
+  );
+  const choices = el('div', null, 'explanation-style-choices');
+  const simple = el('button', 'Simple explanations', 'secondary');
+  const technical = el('button', 'Technical explanations', 'secondary');
+  simple.type = 'button';
+  technical.type = 'button';
+  simple.setAttribute('aria-label', 'Choose Simple explanations');
+  technical.setAttribute('aria-label', 'Choose Technical explanations');
+  choices.append(simple, technical);
+  d.body.replaceChildren(intro, choices);
 
-    for (const paper of papers) {
-      d.body.textContent = `Extracting and validating “${paper.title}”…`;
-      const result = await askStructuredExtraction([paper.id], paper.title);
-      const model = parseStructuredJson(result.answer || '');
-      const payload = extractionPayloadFromModel(model, {
-        title: paper.title,
-        authors: paper.meta?.authors,
-        doi: paper.meta?.doi,
-        abstract: paper.meta?.snippet,
-      });
-      if (
-        !(
-          payload.findings?.length ||
-          payload.methods?.length ||
-          payload.limitations?.length ||
-          payload.conclusions?.length
-        )
-      ) {
-        throw new Error(
-          `No structured claims with page quotes were returned for “${paper.title}”.`,
-        );
-      }
-      const report = validateExtraction(payload, paper.pages);
-      records.push(report);
-    }
-
-    d.body.replaceChildren();
-    for (const report of records) renderIntelligenceReport(d.body, report);
-    if (records.length >= 2) {
-      const cmp = comparePapers(records);
-      d.body.append(el('h3', 'Structural comparison'));
-      d.body.append(
-        el(
-          'p',
-          `Compared ${cmp.papers.join(' · ')}. scientifically_verified=${cmp.scientifically_verified}.`,
-          'notice',
-        ),
-      );
-    }
-  } catch (e) {
+  const startExtraction = async (explanationStyle) => {
+    simple.disabled = true;
+    technical.disabled = true;
     d.body.textContent =
-      e instanceof PaperSchemaError || e instanceof Error ? e.message : String(e);
-  }
-}
+      `Loading papers for ${explanationStyle} explanations and requesting evidence-checked extraction…`;
+    const records = [];
+    try {
+      const papers = [];
+      for (const id of selectedIds) {
+        const p = await request('/papers/' + id);
+        const pages = normalizePages(p);
+        if (!pages.some((x) => x.text.trim())) {
+          throw new Error(
+            `“${p.title}” has no extractable text (missing, scanned, or inaccessible PDF).`,
+          );
+        }
+        papers.push({ id: p.id, title: p.title, meta: p.metadata, pages });
+      }
 
+      for (const paper of papers) {
+        d.body.textContent = `Extracting and validating “${paper.title}” (${explanationStyle})…`;
+        const result = await askStructuredExtraction(
+          [paper.id],
+          paper.title,
+          explanationStyle,
+        );
+        const model = parseStructuredJson(result.answer || '');
+        const payload = extractionPayloadFromModel(model, {
+          title: paper.title,
+          authors: paper.meta?.authors,
+          doi: paper.meta?.doi,
+          abstract: paper.meta?.snippet,
+        });
+        if (
+          !(
+            payload.findings?.length ||
+            payload.methods?.length ||
+            payload.limitations?.length ||
+            payload.conclusions?.length
+          )
+        ) {
+          throw new Error(
+            `No structured claims with page quotes were returned for “${paper.title}”.`,
+          );
+        }
+        const report = validateExtraction(payload, paper.pages);
+        records.push(report);
+      }
+
+      d.body.replaceChildren();
+      d.body.append(el('p', `Explanation style: ${explanationStyle}.`, 'science-note'));
+      for (const report of records) renderIntelligenceReport(d.body, report);
+      if (records.length >= 2) {
+        const cmp = comparePapers(records);
+        d.body.append(el('h3', 'Structural comparison'));
+        d.body.append(
+          el(
+            'p',
+            `Compared ${cmp.papers.join(' · ')}. scientifically_verified=${cmp.scientifically_verified}.`,
+            'notice',
+          ),
+        );
+      }
+    } catch (e) {
+      d.body.textContent =
+        e instanceof PaperSchemaError || e instanceof Error ? e.message : String(e);
+    }
+  };
+
+  simple.addEventListener('click', () => startExtraction('simple'));
+  technical.addEventListener('click', () => startExtraction('technical'));
+}
 export async function runGapFinderOnSelection(selectedIds) {
   assertSelectionLimit(selectedIds);
   const d = dialog('Research gap finder (selected library only)');
