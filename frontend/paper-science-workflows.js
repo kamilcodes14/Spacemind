@@ -371,7 +371,7 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
         .map((sentence) => sentence.trim())
         .filter((sentence) => sentence.length >= 40 && sentence.length <= 400);
       const scientific = sentences.filter((sentence) =>
-        /\\b(\\d|percent|%|sigma|detected|observed|measure|flux|mass|radius|period|we find|result)\\b/i.test(sentence),
+        /\b(\d|percent|%|sigma|detected|observed|measure|flux|mass|radius|period|we find|result)\b/i.test(sentence),
       );
       return { page, sentences: scientific.length ? scientific : sentences.slice(0, 1) };
     });
