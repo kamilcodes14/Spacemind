@@ -253,15 +253,21 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
   const conclusions = [];
 
   const pushClaim = (text, quote, page_number, bucket) => {
-    const located =
-      locateQuoteOnPages(quote, pages) ||
-      (typeof page_number === 'number' &&
-      pages.some(
-        (p) =>
-          p.page_number === page_number && (p.text || '').includes(quote),
-      )
-        ? { page_number, quote }
-        : null);
+    // A valid page hint is more specific than a document-wide search.
+    // Otherwise a repeated sentence can be incorrectly attributed to its
+    // first occurrence on an earlier page.
+    const hintedPage =
+      typeof page_number === 'number'
+        ? pages.find(
+            (p) =>
+              p.page_number === page_number &&
+              typeof p.text === 'string' &&
+              p.text.includes(quote),
+          )
+        : null;
+    const located = hintedPage
+      ? { page_number: hintedPage.page_number, quote }
+      : locateQuoteOnPages(quote, pages);
     if (!located) return;
     const idx = evidence.length;
     evidence.push({
