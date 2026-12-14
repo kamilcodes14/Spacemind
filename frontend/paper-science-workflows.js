@@ -240,19 +240,8 @@ export function locateQuoteOnPages(quote, pages) {
     if (typeof text !== 'string' || typeof page_number !== 'number') continue;
     if (text.includes(q)) return { page_number, quote: q };
   }
-  const cleaned = q.replace(/\s+/g, ' ').trim();
-  if (cleaned.length > 40) {
-    for (let len = Math.min(120, cleaned.length); len >= 40; len -= 20) {
-      for (let i = 0; i + len <= cleaned.length; i += 15) {
-        const window = cleaned.slice(i, i + len);
-        for (const page of pages) {
-          if ((page.text || '').includes(window)) {
-            return { page_number: page.page_number, quote: window };
-          }
-        }
-      }
-    }
-  }
+  // Never accept a matching substring of a longer quote: doing so silently
+  // clipped evidence at either end. A quote must be an exact page substring.
   return null;
 }
 
