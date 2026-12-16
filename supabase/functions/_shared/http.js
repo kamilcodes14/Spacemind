@@ -109,11 +109,14 @@ export async function fetchJSON(
       'A research provider did not respond. Please try again.',
     );
   }
-  if (!response.ok)
-    throw new HttpError(
-      response.status === 429 ? 429 : 503,
-      'A research provider is unavailable or rate limited. Please try again.',
-    );
+  if (!response.ok) {
+    const error = new HttpError(response.status === 429 ? 429 : 503, 'A research provider is unavailable or rate limited. Please try again.');
+    if (response.status === 429) {
+      const retryAfter = response.headers?.get?.('Retry-After');
+      if (retryAfter) error.retryAfter = retryAfter;
+    }
+    throw error;
+  }
   const reader = response.body?.getReader();
   if (!reader)
     throw new HttpError(503, 'A research provider returned an empty response.');
