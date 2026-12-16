@@ -28,7 +28,7 @@ export function baseEnv(checkpointPath, extra = {}) {
 
 /**
  * Fake backend. `script(id, attempt)` may return 'http500' | 'http429' | 'timeout' |
- * 'empty' | 'mismatch' | null for a question's Nth live attempt (1-based).
+ * 'quota429' | 'empty' | 'mismatch' | null for a question's Nth live attempt (1-based).
  */
 export function createBackend({script = () => null} = {}) {
   const attemptsById = new Map();
@@ -113,7 +113,8 @@ export function createBackend({script = () => null} = {}) {
     const fault = script(id, attempt);
     if (fault === 'timeout') throw Object.assign(new Error('The operation was aborted due to timeout'), {name: 'TimeoutError'});
     if (fault === 'http500') return {ok: false, status: 500, async json() { return {}; }};
-    if (fault === 'http429') return {ok: false, status: 429, async json() { return {}; }};
+    if (fault === 'http429') return {ok: false, status: 429, headers: {get: name => name.toLowerCase() === 'retry-after' ? '2' : null}, async json() { return {detail: 'A research provider is unavailable or rate limited. Please try again.'}; }};
+    if (fault === 'quota429') return {ok: false, status: 429, headers: {get: () => null}, async json() { return {detail: 'You have reached 30 research requests this hour. Please try again later.'}; }};
     const answer = fault === 'empty' ? '   ' : `Answer to ${id} (attempt ${attempt})`;
     const message_id = `msg-${++msgSeq}`;
     answers.set(message_id, fault === 'mismatch' ? 'something else was saved' : answer);
