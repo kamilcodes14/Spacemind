@@ -8,7 +8,7 @@
 | Hosted research and excerpt checks | implemented-not-measured for general answer accuracy; a bounded live smoke test exposed a numerical inconsistency and raw-TeX rendering defect, not a passing accuracy result | [Browser acceptance and defect record](validation/browser-2026-10-29/README.md), [historical acceptance limits](docs/history/REMAINING_PHASES_2026-10-25.md) |
 | Retrieval benchmark | implemented-not-measured; example prompts have no gold labels, dense/hybrid arms skip without embeddings, and no retrieval-quality metrics are established | [Dataset card](benchmarks/retrieval/DATASET_CARD.md), [workstream evidence](docs/WORKSTREAM_REPORT.md), [tests](tests/evals/retrieval-benchmark.test.mjs) |
 | Numeric catalogue labels | implemented-not-measured; tests use synthetic mocked provider responses; live claim-verifier acceptance and browser rendering are not verified | [Scope and limits](docs/CATALOGUE_VERIFIER.md), [tests](tests/supabase/catalogue.test.mjs) |
-| 50-question evaluation | **Question-set validation complete** (owner review + independent numerical/structural checks); live-answer benchmark remains incomplete — 19/50 completed, 0/50 independently graded, fresh v35 baseline pending | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md), [progress details](#research-quality-evaluation-status) |
+| 50-question evaluation | **Question-set validation complete**; first v35 live-answer review completed for 22 captured answers (20/22 correct; provisional 6.5/10). Full 50-question capture and grading remain incomplete | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md), [progress details](#research-quality-evaluation-status) |
 | Signed-in/browser acceptance | measured for specific login, execution, export, persistence and provider paths; incomplete overall. NASA Live Data has separate bounded production evidence. | [29 October browser evidence and remaining gates](validation/browser-2026-10-29/README.md), [30 October NASA evidence and limits](docs/NASA_LIVE_DATA.md) |
 
 SpaceMind is a private, signed-in AI research workspace for exploring scientific questions with cited web and paper sources, organizing conversations and papers into projects, and running reproducible Python calculations in the browser. It also provides live NASA/NOAA data tools and reproducibility exports. It is an active research-software project, not a scientifically validated authority: general answer accuracy, retrieval quality and full end-to-end acceptance remain incomplete, as the evidence below makes explicit.
@@ -117,7 +117,7 @@ The original Python/Chroma ingestion and local Ollama/Groq research workflow is 
 
 ## Research-quality evaluation status
 
-**Question-set validation: complete. Live-answer evaluation: still in progress.**
+**Question-set validation: complete. First live-answer review: complete for the captured sample. Full 50-question evaluation: still in progress.**
 
 The 50-question dataset has now been reviewed by the project owner and independently
 checked for structural integrity, unique IDs, duplicate wording, coverage challenges,
@@ -129,9 +129,29 @@ quality improvements, including repeated numerical patterns and limited coverage
 some scientific subdomains. See the
 [50-question dataset audit](https://github.com/kamilcodes14/Spacemind/blob/614d0b46a63a963285e6c71668b16f183a1546bc/docs/evaluation/GROK_50_QUESTION_AUDIT.md).
 
-**Live-answer capture: 8/50 historical answers captured (16%); 42/50 still need a fresh
-capture. Independently graded live answers: 0/50. No live-answer quality score is
-available yet.** The eight successful captures came from the 30 November 2026 v15
+**First live-answer review (v35 checkpoint):** The first review export contained 30
+attempted question records. Of these, 22 contained answer text and 8 had no answer
+available (rate-limit/quota failures). An independent review found **20/22 captured
+answers correct (about 91%)**, giving a **provisional score of 6.5/10** for this
+captured sample—not an official benchmark score and not a 50-question pass.
+
+The review found:
+- Hohmann transfer calculations: 7/7 captured answers correct.
+- Conceptual astronomy answers: 7/7 captured answers correct.
+- Orbital periods: 6/8 captured answers correct; the 1,000 km and geostationary
+  (35,786 km) answers were materially wrong.
+- Citation quality was weak: several cited sources were unrelated or did not
+  directly substantiate the associated claims. Two captured conceptual answers
+  had no citations.
+- The exported summary counters did not fully agree with the individual result
+  records, so benchmark accounting also needs correction.
+
+This is an initial independent review of the available answers only. It does not
+represent completion of all 50 questions. The eight unavailable answers still need
+to be captured, and the full set needs independent grading against the six rubric
+dimensions with sentence-level citation evidence.
+
+ The eight successful captures came from the 30 November 2026 v15
 attempt, which was cancelled during its quota wait. They were persisted but were not
 independently graded and must not be treated as passes or mixed into a fresh v35 baseline.
 
