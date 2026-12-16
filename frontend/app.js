@@ -580,7 +580,7 @@ $('chatForm').onsubmit = async (event) => {
         if (event === 'delta') {
           draft += data.text;
           draftAnswer.textContent = draft;
-          scrollBottom();
+          // Preserve the reader's position while the answer streams.
         }
       },
     });
@@ -635,7 +635,7 @@ $('chatForm').onsubmit = async (event) => {
     $('send').disabled = false;
     $('question').disabled = false;
     $('newChat').disabled = false;
-    scrollBottom();
+    // Preserve the reader's position after the answer finishes.
     if (state.user) $('question').focus();
   }
 };
