@@ -60,6 +60,10 @@ export function makeHandler({createClient,env,embed,fetcher=fetch}){
       cancel(){cancelled=true;}
     });
     return new Response(stream,{headers:{...headers,'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'}});
-  }catch(error){return json({detail:error instanceof HttpError?error.message:'Research could not complete. Please try again.'},error instanceof HttpError?error.status:503,headers);}
+  }catch(error){
+    const responseHeaders = {...headers};
+    if (error instanceof HttpError && error.retryAfter) responseHeaders['Retry-After'] = error.retryAfter;
+    return json({detail:error instanceof HttpError?error.message:'Research could not complete. Please try again.'},error instanceof HttpError?error.status:503,responseHeaders);
+  }
  };
 }
