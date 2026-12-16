@@ -1,1 +1,1 @@
-PLACEHOLDER
+LOAD_FROM_/tmp/spacemind-repo/tests/science/document-number-grounding.test.mjs
