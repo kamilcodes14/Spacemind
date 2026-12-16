@@ -1,9 +1,65 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {elements,hohmann,position,impulse,lagrange,groundPoint,BODIES,AU} from '../../frontend/science/orbits.js';
+import {
+  elements,
+  hohmann,
+  position,
+  impulse,
+  lagrange,
+  groundPoint,
+  BODIES,
+  AU,
+  orbitalPeriodSeconds,
+  circularPeriodFromAltitude,
+} from '../../frontend/science/orbits.js';
 import {recipe} from '../../frontend/science/recipes.js';
 import {validateTool,toolResult} from '../../supabase/functions/_shared/science-tools.js';
 const near=(a,b,tol)=>assert.ok(Math.abs(a-b)<tol,`${a} vs ${b}`);
+
+/** Reference circular periods (minutes) for Earth mu=398600.4418, R=6378.137: T=2π√((R+h)³/μ)/60. */
+const EARTH_CIRCULAR_PERIOD_MIN = {
+  200: 88.49405608829983,
+  400: 92.56040452087046,
+  800: 100.87355915820187,
+  1000: 105.11865677830745,
+  2000: 127.19818567010472,
+  5000: 201.3105188036288,
+  10000: 347.66140383179453,
+  20200: 718.6981611502525,
+  35786: 1436.0665082861817,
+};
+
+test('orbitalPeriodSeconds uses T = 2π√(a³/μ)', () => {
+  const mu = BODIES.Earth.mu;
+  const a = BODIES.Earth.radius + 400;
+  const T = orbitalPeriodSeconds(a, mu);
+  near(T, 2 * Math.PI * Math.sqrt((a ** 3) / mu), 1e-12);
+  near(T / 60, EARTH_CIRCULAR_PERIOD_MIN[400], 1e-9);
+});
+
+test('circularPeriodFromAltitude converts altitude to radius before applying Kepler', () => {
+  const geo = circularPeriodFromAltitude(35786, 'Earth');
+  near(geo.radiusKm, BODIES.Earth.radius + 35786, 1e-12);
+  near(geo.periodMinutes, EARTH_CIRCULAR_PERIOD_MIN[35786], 1e-9);
+  // Must not treat altitude as radius: that would yield a few minutes, not ~1436.
+  assert.ok(geo.periodMinutes > 1400);
+  const leo = circularPeriodFromAltitude(1000, 'Earth');
+  near(leo.periodMinutes, EARTH_CIRCULAR_PERIOD_MIN[1000], 1e-9);
+  assert.ok(Math.abs(leo.periodMinutes - EARTH_CIRCULAR_PERIOD_MIN[200]) > 10,
+    '1000 km period must not collapse to the ~88 min LEO value');
+});
+
+test('circular Earth periods at standard altitudes (elements + helper)', () => {
+  for (const [altStr, expectedMin] of Object.entries(EARTH_CIRCULAR_PERIOD_MIN)) {
+    const alt = Number(altStr);
+    const el = elements({ body: 'Earth', periapsis: alt, apoapsis: alt, inclination: 0 });
+    near(el.a, BODIES.Earth.radius + alt, 1e-12);
+    near(el.period / 60, expectedMin, 0.02);
+    near(circularPeriodFromAltitude(alt).periodMinutes, expectedMin, 1e-9);
+    near(el.period, orbitalPeriodSeconds(el.a, BODIES.Earth.mu), 1e-9);
+  }
+});
+
 test('400 km Earth orbit: period, speed, and angular momentum',()=>{
  const el=elements({body:'Earth',periapsis:400,apoapsis:400,inclination:51.6});near(el.period/60,92.56,.02);near(el.vp,7.6686,.0001);
  near(Math.hypot(...position(el,Math.PI)),el.rp,1e-8);
