@@ -2,7 +2,7 @@
  * Evidence-grounded paper-intelligence validation (JS port of src/science/paper_intelligence.py).
  * Schema validity is not scientific verification.
  */
-import { extractNumericTokens, numbersSupportedByEvidence } from './evidence-quality.js';
+import { numbersSupportedByEvidence } from './evidence-quality.js';
 
 const STOP = new Set(
   'a an the and or of to in on for with by is are was were be been this that these those we our their from as at it its'.split(
