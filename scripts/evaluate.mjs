@@ -15,7 +15,8 @@ console.log(`PASS: ${cases.length} rubric schemas; ${numerical} numerical regres
 if(process.argv.includes('--live')){
   const {runLiveEvaluation,writeActionOutputs}=await import('./evaluate-stack.mjs');
   const info={};
-  try{await runLiveEvaluation({onRunInfo:value=>Object.assign(info,value)});}
+  // Batch size comes from EVAL_MAX_QUESTIONS (still capped by the runner's per-run request ceiling).
+  try{await runLiveEvaluation({maxQuestions:Number.MAX_SAFE_INTEGER,onRunInfo:value=>Object.assign(info,value)});}
   finally{await writeActionOutputs(info);}
 }
 if(process.argv.includes('--model-only'))throw Error('Model-only scoring was retired: use deployed capture and independent rubric review.');
