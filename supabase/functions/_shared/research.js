@@ -7,6 +7,7 @@ import {
   paperFirstOrder,
   evidenceCoverage,
   guardClaimNumbers,
+  ungroundedAnswerNumbers,
   supportLink,
   classifySource,
   canonicalKey,
@@ -667,8 +668,14 @@ export async function research(input, history, deps) {
   const checked = await verifyClaims(parsed.answer, sources, complete);
   const verification = {
     ...checked,
-    claims: guardClaimNumbers(checked.claims, sources),
+    claims: guardClaimNumbers(checked.claims, sources, { strictDocument: scoped }),
   };
+  const ungroundedNumbers = scoped ? ungroundedAnswerNumbers(parsed.answer, sources) : [];
+  if (ungroundedNumbers.length) {
+    warnings.push(
+      `Document-grounding warning: answer number(s) ${ungroundedNumbers.slice(0, 6).join(', ')} were not found in the uploaded document evidence; treat these values as unsupported.`,
+    );
+  }
   verification.claims = await verifyCatalogue(verification.claims, {
     admin: deps.admin,
     fetcher,
@@ -715,7 +722,7 @@ export async function research(input, history, deps) {
           .filter((q) => typeof q === 'string' && q.length <= 300)
           .slice(0, 3)
       : [],
-    confident: parsed.confident === true && valid && supported,
+    confident: parsed.confident === true && valid && supported && ungroundedNumbers.length === 0,
     used_web: usedWeb,
     warnings: [...new Set(warnings)],
   };

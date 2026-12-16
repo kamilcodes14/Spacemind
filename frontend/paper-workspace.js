@@ -1,3 +1,4 @@
+import { runIntelligenceOnSelection, runGapFinderOnSelection } from './paper-science-workflows.js';
 import { mountProjects, chooseProjectForExecution } from './projects.js';
 import { extractPaperPDF } from './pdf-extract.js';
 import { getDocument, GlobalWorkerOptions, version } from 'pdfjs-dist';
@@ -473,6 +474,12 @@ async function open() {
             selectedNotice();
             show('papers');
           }),
+          button('Evidence-checked intelligence', () =>
+            runIntelligenceOnSelection([...state.selected]),
+          ),
+          button('Research gap finder', () =>
+            runGapFinderOnSelection([...state.selected]),
+          ),
         );
         const list = el('div');
         content.append(list);

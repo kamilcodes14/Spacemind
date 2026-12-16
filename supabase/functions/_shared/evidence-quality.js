@@ -341,31 +341,50 @@ const numTokens = (s) =>
  * @param {Object[]} sources - Sources in citation-number order, with snippets.
  * @returns {Object[]} Copied claims with support_basis and any downgrade/reason.
  */
-export function guardClaimNumbers(claims, sources) {
+/** Extract numeric tokens from text for document grounding. */
+export function extractNumericTokens(text) {
+  return numTokens(text);
+}
+
+/** Numbers present in claimText that do not appear in evidenceText. */
+export function missingNumbersInEvidence(claimText, evidenceText) {
+  const available = new Set(numTokens(evidenceText));
+  return [...new Set(numTokens(claimText).filter((n) => !available.has(n)))];
+}
+
+/** True only when every numeric token in the claim appears in the evidence text. */
+export function numbersSupportedByEvidence(claimText, evidenceText) {
+  return missingNumbersInEvidence(claimText, evidenceText).length === 0;
+}
+
+/** Numbers in an answer that appear in no supplied document excerpt or quote. */
+export function ungroundedAnswerNumbers(answer, sources) {
+  const corpus = (Array.isArray(sources) ? sources : [])
+    .map((s) => `${s.snippet || ''} ${Array.isArray(s.supporting_quotes) ? s.supporting_quotes.join(' ') : ''}`)
+    .join(' ');
+  return missingNumbersInEvidence(answer || '', corpus);
+}
+
+export function guardClaimNumbers(claims, sources, { strictDocument = false } = {}) {
   return claims.map((c) => {
     const evidence = String(
       c.citations
         .filter((n) => sources[n - 1])
         .map((n) => sources[n - 1].snippet || '')
         .join(' '),
-    ).replace(/(\d),(?=\d{3}\b)/g, '$1');
-    const available = new Set(numTokens(evidence));
-    const missing = [
-      ...new Set(numTokens(c.text).filter((n) => !available.has(n))),
-    ];
-    if (c.status === 'supported' && missing.length)
+    ).replace(/(\\d),(?=\\d{3}\\b)/g, '$1');
+    const missing = missingNumbersInEvidence(c.text, evidence);
+    if (missing.length && (c.status === 'supported' || c.status === 'partial')) {
       return {
         ...c,
-        status: 'partial',
+        status: strictDocument ? 'unsupported' : 'partial',
         support_basis: 'numeric_guard',
-        reason: `Not every number is in the cited excerpt: ${missing.slice(0, 4).join(', ')}.`,
+        reason: `Number(s) not found in the cited excerpt: ${missing.slice(0, 6).join(', ')}. Document-derived values must match the source text.`,
       };
+    }
     return {
       ...c,
-      support_basis:
-        c.status === 'unverified'
-          ? 'not_checked'
-          : 'model_verifier_with_exact_quote',
+      support_basis: c.status === 'unverified' ? 'not_checked' : 'model_verifier_with_exact_quote',
     };
   });
 }

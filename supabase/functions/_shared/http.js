@@ -10,6 +10,8 @@ export function cors(req, allowed) {
   // ALLOWED_ORIGINS can add development or custom domains; never allow all origins.
   const allow = [
     'https://spacemind-frontend.vercel.app',
+    // Stable PR branch alias for the authenticated Paper Library preview.
+    'https://spacemind-frontend-git-feat-paper-gap-product-1534d7-syed-kamil.vercel.app',
     // Exact first-party branch alias; do not trust arbitrary Vercel previews.
     'https://spacemind-frontend-git-codex-tier2-citation-exports-syed-kamil.vercel.app',
     ...allowed
