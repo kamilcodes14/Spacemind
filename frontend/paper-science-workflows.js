@@ -230,6 +230,32 @@ export function buildExtractionQuestion(paperTitle, explanationStyle) {
   return `Using only the selected paper${paperTitle ? ` “${paperTitle}”` : ''}, summarize the research question, methods, quantitative findings, and limitations. ${styleInstruction} Cite every factual claim with [n] source numbers. Prefer measurements, uncertainties, and explicit limitations that appear in the excerpts. Do not invent page numbers or quotations.`;
 }
 
+/** True when quote is a boundary-aligned page span, not a mid-sentence clip. */
+export function isCompleteQuoteSpan(text, idx, len) {
+  if (idx < 0 || len <= 0 || idx + len > text.length) return false;
+  // Never match mid-word.
+  if (idx > 0 && /\w/.test(text[idx - 1])) return false;
+  if (idx + len < text.length && /\w/.test(text[idx + len])) return false;
+  const quote = text.slice(idx, idx + len);
+  const before = text.slice(0, idx);
+  const after = text.slice(idx + len);
+  const atSentenceStart =
+    idx === 0 ||
+    /[.!?]["')\]]?\s*$/.test(before) ||
+    /\n\s*$/.test(before);
+  const atSentenceEnd =
+    after.length === 0 ||
+    /^\s*[.!?]/.test(after) ||
+    /^\s*$/.test(after) ||
+    /^["')\]]/.test(after);
+  // Reject lowercase mid-sentence clips (common model-truncation artefact).
+  if (!atSentenceStart && /^[a-z]/.test(quote)) return false;
+  // Short interior fragments that neither start nor end a sentence are not evidence.
+  if (!atSentenceStart && !atSentenceEnd) return false;
+  if (!atSentenceStart && atSentenceEnd && quote.trim().length < 60) return false;
+  return true;
+}
+
 export function locateQuoteOnPages(quote, pages) {
   if (typeof quote !== 'string' || !quote.trim() || !Array.isArray(pages)) {
     return null;
@@ -239,10 +265,17 @@ export function locateQuoteOnPages(quote, pages) {
     const text = page.text || '';
     const page_number = page.page_number;
     if (typeof text !== 'string' || typeof page_number !== 'number') continue;
-    if (text.includes(q)) return { page_number, quote: q };
+    let from = 0;
+    while (from <= text.length) {
+      const idx = text.indexOf(q, from);
+      if (idx < 0) break;
+      if (isCompleteQuoteSpan(text, idx, q.length)) {
+        return { page_number, quote: q };
+      }
+      from = idx + 1;
+    }
   }
-  // Never accept a matching substring of a longer quote: doing so silently
-  // clipped evidence at either end. A quote must be an exact page substring.
+  // Never invent a clipped fragment as a quote. Exact, boundary-aligned only.
   return null;
 }
 
@@ -377,17 +410,26 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
           return true;
         })
         .join(' ');
+      const quantitativeRe =
+        /\b(\d|percent|%|sigma|detected|observed|measure|measured|flux|mass|radius|period|transit|injected|recovered|uncertaint|noise|signal|result|limitation|method|analysis)\b/i;
       const sentences = body
         .split(/(?<=[.!?])\s+/)
         .map((sentence) => sentence.replace(/\s+/g, ' ').trim())
-        .filter((sentence) =>
-          sentence.length >= 55 &&
-          sentence.length <= 400 &&
-          sentence.split(/\s+/).length >= 8 &&
-          !/^synthetic test paper\b/i.test(sentence),
-        );
+        .filter((sentence) => {
+          if (!sentence || sentence.length > 400) return false;
+          if (/^synthetic test paper\b/i.test(sentence)) return false;
+          const quantitative = quantitativeRe.test(sentence);
+          // Short measurement claims remain valid evidence; non-quantitative
+          // prose still needs a longer span to avoid header fragments.
+          const minLen = quantitative ? 28 : 55;
+          const minWords = quantitative ? 5 : 8;
+          return (
+            sentence.length >= minLen &&
+            sentence.split(/\s+/).length >= minWords
+          );
+        });
       const scientific = sentences.filter((sentence) =>
-        /\b(\d|percent|%|sigma|detected|observed|measure|measured|flux|mass|radius|period|transit|injected|recovered|uncertaint|noise|signal|result|limitation|method|analysis)\b/i.test(sentence),
+        quantitativeRe.test(sentence),
       );
       // No filler claims: pages containing only headers/artefacts add no claim.
       return { page, sentences: scientific };
