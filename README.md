@@ -4,14 +4,14 @@
 
 | Area | Status | Evidence |
 | --- | --- | --- |
-| Local regression checks | measured: 136 passing Node tests; local DB/check/build pass | [Workstream record](docs/WORKSTREAM_REPORT.md) |
-| Hosted research and excerpt checks | implemented-not-measured for general answer accuracy | [Latest historical acceptance](docs/history/REMAINING_PHASES_2026-10-25.md) |
-| Retrieval benchmark | implemented-not-measured; examples have no gold labels | [Dataset card](benchmarks/retrieval/DATASET_CARD.md), [tests](tests/evals/retrieval-benchmark.test.mjs) |
-| Numeric catalogue labels | implemented-not-measured; mocked checks only | [Scope and limits](docs/CATALOGUE_VERIFIER.md), [tests](tests/supabase/catalogue.test.mjs) |
-| 50-question evaluation | **Question-set validation complete** (user review + independent numerical/structural checks); live-answer benchmark remains incomplete — 8/50 historical v15 captures, 0/50 live answers independently graded, fresh v35 baseline still pending | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md), [progress details](#research-quality-evaluation-status) |
-| Signed-in/browser acceptance | measured for specific execution, export, persistence and provider paths; incomplete overall | [29 October evidence and remaining gates](validation/browser-2026-10-29/README.md) |
+| Local regression checks | measured: 152 automated Node tests pass; syntax and static build pass. The earlier workstream separately records the PGlite DB suite and check/build passing at 136 tests. | [Latest 152-test evidence](docs/NASA_LIVE_DATA.md), [workstream record](docs/WORKSTREAM_REPORT.md) |
+| Hosted research and excerpt checks | implemented-not-measured for general answer accuracy; a bounded live smoke test exposed a numerical inconsistency and raw-TeX rendering defect, not a passing accuracy result | [Browser acceptance and defect record](validation/browser-2026-10-29/README.md), [historical acceptance limits](docs/history/REMAINING_PHASES_2026-10-25.md) |
+| Retrieval benchmark | implemented-not-measured; example prompts have no gold labels, dense/hybrid arms skip without embeddings, and no retrieval-quality metrics are established | [Dataset card](benchmarks/retrieval/DATASET_CARD.md), [workstream evidence](docs/WORKSTREAM_REPORT.md), [tests](tests/evals/retrieval-benchmark.test.mjs) |
+| Numeric catalogue labels | implemented-not-measured; tests use synthetic mocked provider responses; live claim-verifier acceptance and browser rendering are not verified | [Scope and limits](docs/CATALOGUE_VERIFIER.md), [tests](tests/supabase/catalogue.test.mjs) |
+| 50-question evaluation | **Question-set validation complete** (owner review + independent numerical/structural checks); live-answer benchmark remains incomplete — 8/50 historical v15 captures, 0/50 independently graded, fresh v35 baseline pending | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md), [progress details](#research-quality-evaluation-status) |
+| Signed-in/browser acceptance | measured for specific login, execution, export, persistence and provider paths; incomplete overall. NASA Live Data has separate bounded production evidence. | [29 October browser evidence and remaining gates](validation/browser-2026-10-29/README.md), [30 October NASA evidence and limits](docs/NASA_LIVE_DATA.md) |
 
-A private space-research workspace with sign-in, saved chats, cited research, settings, and an animated universe. No premium tier.
+SpaceMind is a private, signed-in AI research workspace for exploring scientific questions with cited web and paper sources, organizing conversations and papers into projects, and running reproducible Python calculations in the browser. It also provides live NASA/NOAA data tools and reproducibility exports. It is an active research-software project, not a scientifically validated authority: general answer accuracy, retrieval quality and full end-to-end acceptance remain incomplete, as the evidence below makes explicit.
 
 ## Supported stack: Vercel + Supabase
 
