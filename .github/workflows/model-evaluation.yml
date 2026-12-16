@@ -76,9 +76,10 @@ jobs:
           EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
           EVAL_BACKEND_REVISION: ${{ secrets.EVAL_BACKEND_REVISION }}
           EVAL_CHECKPOINT_KEY: ${{ secrets.EVAL_CHECKPOINT_KEY }}
-          # Up to 5 questions per hourly run under the ~30/hour account quota.
-          # Protocol default is 1; this setting finishes a 50-case baseline in ~10 hours.
+          # Up to 25 research calls per run; the runner stops early on the account quota.
           EVAL_MAX_QUESTIONS: "25"
+          # Retry transient provider failures once, respecting Retry-After when supplied.
+          EVAL_MAX_ATTEMPTS_PER_QUESTION: "2"
           EVAL_CHECKPOINT_PATH: evals/checkpoint/latest-report.json
 
       - name: Upload resumable encrypted checkpoint
