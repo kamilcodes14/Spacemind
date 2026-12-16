@@ -580,7 +580,7 @@ $('chatForm').onsubmit = async (event) => {
         if (event === 'delta') {
           draft += data.text;
           draftAnswer.textContent = draft;
-          scrollBottom();
+          // Preserve the reader's position while the answer streams.
         }
       },
     });
@@ -635,8 +635,8 @@ $('chatForm').onsubmit = async (event) => {
     $('send').disabled = false;
     $('question').disabled = false;
     $('newChat').disabled = false;
-    scrollBottom();
-    if (state.user) $('question').focus();
+    // Preserve the reader's position after the answer finishes.
+    if (state.user) $('question').focus({ preventScroll: true });
   }
 };
 /* Planet X bridge: only accept context messages from the page embedding this app. */
