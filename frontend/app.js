@@ -636,7 +636,7 @@ $('chatForm').onsubmit = async (event) => {
     $('question').disabled = false;
     $('newChat').disabled = false;
     // Preserve the reader's position after the answer finishes.
-    if (state.user) $('question').focus();
+    if (state.user) $('question').focus({ preventScroll: true });
   }
 };
 /* Planet X bridge: only accept context messages from the page embedding this app. */
