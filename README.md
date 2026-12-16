@@ -11,7 +11,7 @@
 | 50-question evaluation | **Question-set validation complete**; first v35 live-answer review completed for 22 captured answers (20/22 correct; provisional 6.5/10). Full 50-question capture and grading remain incomplete | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md), [progress details](#research-quality-evaluation-status) |
 | Signed-in/browser acceptance | measured for specific login, execution, export, persistence and provider paths; incomplete overall. NASA Live Data has separate bounded production evidence. | [29 October browser evidence and remaining gates](validation/browser-2026-10-29/README.md), [30 October NASA evidence and limits](docs/NASA_LIVE_DATA.md) |
 
-SpaceMind is a private, signed-in AI research workspace for exploring scientific questions with cited web and paper sources, organizing conversations and papers into projects, and running reproducible Python calculations in the browser. It also provides live NASA/NOAA data tools and reproducibility exports. It is an active research-software project, not a scientifically validated authority: general answer accuracy, retrieval quality and full end-to-end acceptance remain incomplete, as the evidence below makes explicit.
+SpaceMind is a private, signed-in AI research workspace for exploring scientific questions with cited web and paper sources, organizing conversations and papers into projects, and running reproducible Python calculations in the browser. It also provides live NASA/NOAA data tools and reproducibility exports. It is an active research-software project built to make research workflows, sources and calculations traceable and reproducible. Its citations provide source references for users to inspect; as with any AI-assisted research tool, citation presence alone does not guarantee that every source supports every claim. General answer accuracy, retrieval quality and full end-to-end acceptance are still being measured, and the evidence below describes the scope and limits of those checks.
 
 ## Supported stack: Vercel + Supabase
 
@@ -140,9 +140,11 @@ The review found:
 - Conceptual astronomy answers: 7/7 captured answers correct.
 - Orbital periods: 6/8 captured answers correct; the 1,000 km and geostationary
   (35,786 km) answers were materially wrong.
-- Citation quality was weak: several cited sources were unrelated or did not
-  directly substantiate the associated claims. Two captured conceptual answers
-  had no citations.
+- Citation support was not consistently established in this limited sample:
+  some references appeared weakly matched to the associated claims, and two
+  captured conceptual answers had no citations. This is a claim-level relevance
+  finding, not evidence that the cited sources themselves were fabricated or invalid;
+  each source should be checked against the specific claim it is used to support.
 - The exported summary counters did not fully agree with the individual result
   records, so benchmark accounting also needs correction.
 
