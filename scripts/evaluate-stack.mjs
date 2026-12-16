@@ -34,12 +34,12 @@ const DEFAULTS = {
   requestTimeoutMs: 180_000,
   maxAttemptsPerQuestion: 1, // opt in to in-run retries with EVAL_MAX_ATTEMPTS_PER_QUESTION (the workflow sets 2)
   timeBudgetMs: 15 * 60_000, // leaves headroom under the workflow's 20 minute job timeout
-  backoffMs: [2_000, 6_000],
+  backoffMs: [15_000, 45_000],
 };
 const RETRYABLE_STATUS = new Set([408, 425, 500, 502, 503, 504]);
 
 class CaptureFailure extends Error {
-  constructor(message, {status = null, retryable = false, quota = false, detail = null, latencyMs = null} = {}) {
+  constructor(message, {status = null, retryable = false, quota = false, detail = null, latencyMs = null, retryAfterMs = null} = {}) {
     super(message);
     this.name = 'CaptureFailure';
     this.status = status;
@@ -47,11 +47,14 @@ class CaptureFailure extends Error {
     this.quota = quota;
     this.detail = detail;
     this.latencyMs = latencyMs;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
 const clip = (value, n = 200) => (typeof value === 'string' && value ? value.replace(/\s+/g, ' ').slice(0, n) : null);
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const isAccountQuotaMessage = detail => typeof detail === 'string' && /reached\\s+30\\s+research\\s+requests\\s+this\\s+hour|research\\s+quota\\s+exhausted/i.test(detail);
+const parseRetryAfterMs = (value, now = Date.now()) => { if (typeof value !== 'string' || !value.trim()) return null; const seconds = Number(value); if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000); const date = Date.parse(value); return Number.isFinite(date) ? Math.max(0, date - now) : null; };
 
 /**
  * Run one live evaluation capture batch. Dependencies and limits are injectable for tests.
@@ -216,7 +219,7 @@ export async function runLiveEvaluation(options = {}) {
   const startedAt = nowMs();
   try {
     const configured = Number.parseInt(env.EVAL_MAX_QUESTIONS || '1', 10) || 1;
-    const maxQuestions = Math.max(1, Math.min(options.maxQuestions ?? 5, configured, REQUEST_CEILING_PER_RUN));
+    const maxQuestions = Math.max(1, Math.min(options.maxQuestions ?? REQUEST_CEILING_PER_RUN, configured, REQUEST_CEILING_PER_RUN));
 
     async function attemptOnce(item) {
       let chatId = null;
@@ -278,9 +281,10 @@ export async function runLiveEvaluation(options = {}) {
           }
           throw new CaptureFailure(`Research HTTP ${response.status}`, {
             status: response.status,
-            quota: response.status === 429,
-            retryable: RETRYABLE_STATUS.has(response.status),
+            quota: response.status === 429 && isAccountQuotaMessage(detail),
+            retryable: RETRYABLE_STATUS.has(response.status) || (response.status === 429 && !isAccountQuotaMessage(detail)),
             detail,
+            retryAfterMs: response.status === 429 ? parseRetryAfterMs(response.headers?.get?.('Retry-After') ?? null, nowMs()) : null,
           });
         }
         const result = await response.json().catch(() => null);
@@ -312,6 +316,7 @@ export async function runLiveEvaluation(options = {}) {
           if (record.status === null && error.status !== null) record.status = error.status;
           if (record.latency_ms === null && error.latencyMs !== null) record.latency_ms = error.latencyMs;
           if (error.quota) record.outcome = 'quota_exhausted';
+          if (error.retryAfterMs !== null) record.retry_after_ms = error.retryAfterMs;
           error.record = record;
         } else {
           record.error = 'Evaluation request failed or timed out.';
@@ -324,7 +329,7 @@ export async function runLiveEvaluation(options = {}) {
       }
     }
 
-    let consecutiveQuotaResponses = 0;
+
     const priorRows = new Map(report.results.map(row => [row.id, row]));
     const historyOf = id => (Array.isArray(priorRows.get(id)?.attempt_history) ? priorRows.get(id).attempt_history : []);
     const baseRow = (item, extra) => ({id: item.id, question: item.question, category: item.category, mode: item.mode, ...extra});
@@ -361,34 +366,26 @@ export async function runLiveEvaluation(options = {}) {
             quotaHit = true;
             break;
           }
-          const canRetry =
-            error.retryable &&
-            attempt < maxAttempts &&
-            info.requests < REQUEST_CEILING_PER_RUN &&
-            nowMs() - startedAt + requestTimeoutMs <= timeBudgetMs;
+          const waitMs = (error.retryAfterMs ?? DEFAULTS.backoffMs[attempt - 1] ?? 45_000) + (error.retryAfterMs === null ? Math.floor(Math.random() * 1_000) : 0);
+          const canRetry = error.retryable && attempt < maxAttempts && info.requests < REQUEST_CEILING_PER_RUN && nowMs() - startedAt + waitMs + requestTimeoutMs <= timeBudgetMs;
           if (!canRetry) {
             outcome = {failure: error, record};
             break;
           }
-          console.log(`Question ${item.id}: ${record.error}; retrying (attempt ${attempt + 1}/${maxAttempts}).`);
-          await sleep((DEFAULTS.backoffMs[attempt - 1] ?? 6_000) + Math.floor(Math.random() * 500));
+          console.log(`Question ${item.id}: ${record.error}; retrying in ${waitMs}ms (attempt ${attempt + 1}/${maxAttempts}).`);
+          await sleep(waitMs);
         }
       }
 
-      consecutiveQuotaResponses = quotaHit ? consecutiveQuotaResponses + 1 : 0;
-      if (quotaHit && consecutiveQuotaResponses >= 2) {
-        // Two HTTP 429s in a row mean the hourly quota is exhausted. Stop instead of burning the rest of
-        // the batch, and do not count this second response against the question.
-        info.stop_reason = 'quota_exhausted';
-        upsertResult(
-          report,
-          {...(priorRows.get(item.id) || baseRow(item, {})), attempt_history: [...historyOf(item.id), ...attempts.map(a => ({...a, run_at: historyEntry.at}))].slice(-20)},
-          cases,
-        );
-        console.log(`Research quota exhausted at ${item.id} (HTTP 429 twice in a row). Stopping this run; the remaining questions resume next hour.`);
+      const lastAttempt = attempts.at(-1);
+      const transientRateLimit = !quotaHit && lastAttempt?.status === 429 && !!outcome?.failure;
+      if (quotaHit || transientRateLimit) {
+        info.stop_reason = quotaHit ? 'quota_exhausted' : 'provider_rate_limited';
+        upsertResult(report, {...(priorRows.get(item.id) || baseRow(item, {})), attempt_history: [...historyOf(item.id), ...attempts.map(a => ({...a, run_at: historyEntry.at}))].slice(-20)}, cases);
+        await persistCheckpoint();
+        console.log(quotaHit ? 'Account research quota exhausted. Question remains pending.' : 'Research provider remains rate limited. Question remains pending.');
         break;
       }
-      if (quotaHit) outcome = {failure: attempts.at(-1) && {message: 'Research HTTP 429', detail: attempts.at(-1).detail}, record: attempts.at(-1)};
 
       const history = [...historyOf(item.id), ...attempts.map(a => ({...a, run_at: historyEntry.at}))].slice(-20);
       if (outcome && !outcome.failure) {
