@@ -115,6 +115,36 @@ The database suite applies the actual migrations in PGlite/Postgres with pgvecto
 
 The original Python/Chroma ingestion and local Ollama/Groq research workflow is retained. **[Local Python setup](docs/LOCAL_PYTHON_SETUP.md)** uses its own SQLite accounts and same-origin API; those accounts do not automatically migrate to Supabase Auth. **[Research engine reference](docs/RESEARCH_ENGINE_REFERENCE.md)** documents the original pipeline. `render.yaml` is legacy local-backend deployment configuration and is not used by the Supabase build.
 
+## Recent scientific-integrity fixes
+
+**Orbital-period calculation fix (committed to `main`):** Commit
+[`b70f70f`](https://github.com/kamilcodes14/Spacemind/commit/b70f70fa5ce831eeb9c78537aaaa7c6d3b524064)
+updates `frontend/science/orbits.js` to calculate periods with
+\(T = 2\pi\sqrt{a^3/\mu}\), explicitly converting surface altitude to
+geocentric orbital radius before applying Kepler's law. Earth constants remain
+\(\mu = 398600.4418\;\mathrm{km^3/s^2}\) and
+\(R = 6378.137\;\mathrm{km}\). The regression suite now includes nine
+standard altitudes from 200 km through 35,786 km. The recorded reference values
+include 105.12 minutes at 1,000 km and 1,436.07 minutes at 35,786 km.
+The commit's reported checks were 11/11 orbital tests, 45/45 science tests,
+and 50 rubric schemas plus 20 numerical regressions. GitHub reports successful
+Vercel status checks for this commit. These code/test results do not by
+themselves establish hosted scientific acceptance.
+
+**Document-number grounding:** A separate implementation has been locally
+tested to reject numerical claims in document-only answers when those numbers
+are absent from the cited document excerpts. It adds numeric-token extraction,
+strict document claim guards, answer-integrity warnings, quote-number checks,
+document-only prompt constraints and regression cases such as a source stating
+50 objects while a generated answer claims 4,000. The supplied local test record
+reports 11/11 grounding tests and 32/32 combined validation tests passing.
+This work is tracked separately in
+[PR #40](https://github.com/kamilcodes14/Spacemind/pull/40). It is **not
+recorded here as hosted/accepted** until the PR branch contains all complete
+implementation files, the tests pass against that branch, and hosted PDF
+end-to-end checks run against a preview built from the same commit. Local
+verification and hosted acceptance are distinct gates.
+
 ## Research-quality evaluation status
 
 **Question-set validation: complete. First live-answer review: complete for the captured sample. Full 50-question evaluation: still in progress.**
