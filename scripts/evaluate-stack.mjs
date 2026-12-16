@@ -15,6 +15,7 @@ import {
   DEFAULT_MAX_FAILURES,
 } from './evaluation-state.mjs';
 import {resolveEncryptionConfig, readEncryptedCheckpoint, writeEncryptedCheckpoint} from './evaluation-checkpoint.mjs';
+import {QUOTA_PER_HOUR_DEFAULT, msUntilNextWindow, parseRetryAfter, computeBackoffMs, countRequestsInWindow} from './evaluation-quota.mjs';
 
 export const PRODUCTION_SUPABASE_URL = 'https://aqblctjucyxqjmylojgc.supabase.co';
 
@@ -34,12 +35,15 @@ const DEFAULTS = {
   requestTimeoutMs: 180_000,
   maxAttemptsPerQuestion: 1, // opt in to in-run retries with EVAL_MAX_ATTEMPTS_PER_QUESTION (the workflow sets 2)
   timeBudgetMs: 15 * 60_000, // leaves headroom under the workflow's 20 minute job timeout
-  backoffMs: [2_000, 6_000],
+  backoffBaseMs: 2_000,
+  backoffCapMs: 60_000,
+  maxQuotaWaits: 1, // bounded: wait for a quota window to reset at most this often per run
+  windowResetSlackMs: 3_000, // land safely after the server's hour boundary
 };
 const RETRYABLE_STATUS = new Set([408, 425, 500, 502, 503, 504]);
 
 class CaptureFailure extends Error {
-  constructor(message, {status = null, retryable = false, quota = false, detail = null, latencyMs = null} = {}) {
+  constructor(message, {status = null, retryable = false, quota = false, detail = null, latencyMs = null, retryAfterMs = null} = {}) {
     super(message);
     this.name = 'CaptureFailure';
     this.status = status;
@@ -47,6 +51,7 @@ class CaptureFailure extends Error {
     this.quota = quota;
     this.detail = detail;
     this.latencyMs = latencyMs;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -70,6 +75,9 @@ const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
  * @param {number} [options.maxAttemptsPerQuestion]
  * @param {number} [options.maxFailuresPerQuestion] failed runs before a question is parked as blocked
  * @param {number} [options.timeBudgetMs]
+ * @param {number} [options.quotaPerHour] research requests the account may spend per clock hour (default 30, or EVAL_QUOTA_PER_HOUR)
+ * @param {number} [options.maxQuotaWaits] times a run may wait for the quota window to reset (default 1)
+ * @param {() => number} [options.random] jitter source in [0, 1)
  * @param {(ms: number) => Promise<void>} [options.sleep]
  * @param {() => number} [options.nowMs]
  * @param {(info: object) => void} [options.onRunInfo] receives a machine-readable summary of the run
@@ -87,7 +95,11 @@ export async function runLiveEvaluation(options = {}) {
     });
   const nowIso = options.nowIso || (() => new Date().toISOString());
   const nowMs = options.nowMs || Date.now;
+  const wallMs = () => Date.parse(nowIso()); // wall clock for quota-window maths (same source as attempt timestamps)
   const sleep = options.sleep || defaultSleep;
+  const random = options.random || Math.random;
+  const quotaPerHour = Math.max(1, options.quotaPerHour ?? (Number.parseInt(env.EVAL_QUOTA_PER_HOUR || '', 10) || QUOTA_PER_HOUR_DEFAULT));
+  const maxQuotaWaits = Math.max(0, options.maxQuotaWaits ?? (Number.parseInt(env.EVAL_MAX_QUOTA_WAITS || '', 10) || DEFAULTS.maxQuotaWaits));
   const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULTS.requestTimeoutMs;
   const maxAttempts = Math.max(1, options.maxAttemptsPerQuestion ?? (Number.parseInt(env.EVAL_MAX_ATTEMPTS_PER_QUESTION || '', 10) || DEFAULTS.maxAttemptsPerQuestion));
   const maxFailures = Math.max(1, options.maxFailuresPerQuestion ?? (Number.parseInt(env.EVAL_MAX_FAILURES_PER_QUESTION || '', 10) || DEFAULT_MAX_FAILURES));
@@ -173,12 +185,33 @@ export async function runLiveEvaluation(options = {}) {
     return report;
   }
 
+  // Quota-aware scheduling: rebuild this hour's research usage from the checkpoint before signing in.
+  // If the account has no quota left, wait for the window to reset when that fits the time budget,
+  // otherwise stop without a single request. Nothing is written, so no progress can be lost.
+  const runStartedMs = nowMs();
+  let usedInWindow = countRequestsInWindow(report, wallMs());
+  if (usedInWindow >= quotaPerHour) {
+    const waitMs = msUntilNextWindow(wallMs()) + DEFAULTS.windowResetSlackMs + Math.floor(random() * 2_000);
+    if (maxQuotaWaits > 0 && waitMs + requestTimeoutMs <= timeBudgetMs) {
+      console.log(`Quota window already spent (${usedInWindow}/${quotaPerHour} this hour); waiting ${Math.round(waitMs / 1000)}s for it to reset.`);
+      await sleep(waitMs);
+      usedInWindow = countRequestsInWindow(report, wallMs());
+    } else {
+      console.log(`Quota window already spent (${usedInWindow}/${quotaPerHour} this hour) and it resets in ${Math.round(waitMs / 60000)} min. No request was made; the checkpoint is untouched and the next hourly run resumes.`);
+      Object.assign(info, {stop_reason: 'quota_window_full', quota_used_in_window: usedInWindow});
+      finish();
+      return report;
+    }
+  }
+  const requestCapAtStart = Math.min(REQUEST_CEILING_PER_RUN, quotaPerHour - usedInWindow);
+
   const historyEntry = {
     at: nowIso(),
     runner_revision: revision,
     resumed: restored.resumed,
     reason: restored.reason,
     restored_successes: completedCaseIds(report).size,
+    quota_used_in_window: usedInWindow,
   };
   report.resume_history.push(historyEntry);
 
@@ -213,7 +246,7 @@ export async function runLiveEvaluation(options = {}) {
   }
 
   let runError = null;
-  const startedAt = nowMs();
+  const startedAt = runStartedMs;
   try {
     const configured = Number.parseInt(env.EVAL_MAX_QUESTIONS || '1', 10) || 1;
     const maxQuestions = Math.max(1, Math.min(options.maxQuestions ?? 5, configured, REQUEST_CEILING_PER_RUN));
@@ -269,6 +302,11 @@ export async function runLiveEvaluation(options = {}) {
         record.status = response.status;
         record.latency_ms = nowMs() - requestStarted;
         if (!response.ok) {
+          const quota = response.status === 429;
+          // Prefer the server's Retry-After. The research function's own 429 has none; its quota is a fixed
+          // clock-hour window, so the honest fallback is "until the next hour boundary".
+          const headerWait = parseRetryAfter(response.headers?.get?.('retry-after'), wallMs());
+          const retryAfterMs = headerWait ?? (quota ? msUntilNextWindow(wallMs()) + DEFAULTS.windowResetSlackMs : null);
           let detail = null;
           try {
             const body = await response.json();
@@ -278,9 +316,10 @@ export async function runLiveEvaluation(options = {}) {
           }
           throw new CaptureFailure(`Research HTTP ${response.status}`, {
             status: response.status,
-            quota: response.status === 429,
+            quota,
             retryable: RETRYABLE_STATUS.has(response.status),
             detail,
+            retryAfterMs,
           });
         }
         const result = await response.json().catch(() => null);
@@ -312,6 +351,7 @@ export async function runLiveEvaluation(options = {}) {
           if (record.status === null && error.status !== null) record.status = error.status;
           if (record.latency_ms === null && error.latencyMs !== null) record.latency_ms = error.latencyMs;
           if (error.quota) record.outcome = 'quota_exhausted';
+          if (error.retryAfterMs !== null && error.retryAfterMs !== undefined) record.retry_after_ms = error.retryAfterMs;
           error.record = record;
         } else {
           record.error = 'Evaluation request failed or timed out.';
@@ -324,7 +364,8 @@ export async function runLiveEvaluation(options = {}) {
       }
     }
 
-    let consecutiveQuotaResponses = 0;
+    let quotaWaits = 0;
+    let requestCap = requestCapAtStart;
     const priorRows = new Map(report.results.map(row => [row.id, row]));
     const historyOf = id => (Array.isArray(priorRows.get(id)?.attempt_history) ? priorRows.get(id).attempt_history : []);
     const baseRow = (item, extra) => ({id: item.id, question: item.question, category: item.category, mode: item.mode, ...extra});
@@ -335,8 +376,9 @@ export async function runLiveEvaluation(options = {}) {
         info.stop_reason = 'batch_complete';
         break;
       }
-      if (info.requests >= REQUEST_CEILING_PER_RUN) {
-        info.stop_reason = 'request_ceiling';
+      if (info.requests >= requestCap) {
+        // Either the per-run ceiling or the quota this hour has left, whichever is lower.
+        info.stop_reason = requestCap < REQUEST_CEILING_PER_RUN ? 'quota_window_full' : 'request_ceiling';
         break;
       }
       if (nowMs() - startedAt + requestTimeoutMs > timeBudgetMs) {
@@ -358,37 +400,49 @@ export async function runLiveEvaluation(options = {}) {
           const record = error.record || {at: nowIso(), outcome: 'error', error: 'Evaluation request failed or timed out.'};
           attempts.push(record);
           if (error.quota) {
+            // HTTP 429 is the account's hourly quota, not a defect of this question: never charge it to the
+            // question. Wait for the window to reset if that fits (bounded), otherwise stop the whole run.
+            const waitMs = error.retryAfterMs ?? msUntilNextWindow(wallMs()) + DEFAULTS.windowResetSlackMs;
+            const wait = waitMs + Math.floor(random() * 2_000);
+            const fits = nowMs() - startedAt + wait + requestTimeoutMs <= timeBudgetMs;
+            if (quotaWaits < maxQuotaWaits && fits) {
+              quotaWaits++;
+              console.log(`Question ${item.id}: research quota reached (HTTP 429); waiting ${Math.round(wait / 1000)}s for the window to reset, then retrying once.`);
+              await sleep(wait);
+              requestCap = info.requests + Math.min(REQUEST_CEILING_PER_RUN, quotaPerHour);
+              attempt--; // a quota wait is not a failed attempt
+              continue;
+            }
             quotaHit = true;
             break;
           }
+          const delay = Math.max(computeBackoffMs(attempt, {baseMs: DEFAULTS.backoffBaseMs, capMs: DEFAULTS.backoffCapMs, random}), error.retryAfterMs ?? 0);
           const canRetry =
             error.retryable &&
             attempt < maxAttempts &&
-            info.requests < REQUEST_CEILING_PER_RUN &&
-            nowMs() - startedAt + requestTimeoutMs <= timeBudgetMs;
+            info.requests < requestCap &&
+            nowMs() - startedAt + delay + requestTimeoutMs <= timeBudgetMs;
           if (!canRetry) {
             outcome = {failure: error, record};
             break;
           }
-          console.log(`Question ${item.id}: ${record.error}; retrying (attempt ${attempt + 1}/${maxAttempts}).`);
-          await sleep((DEFAULTS.backoffMs[attempt - 1] ?? 6_000) + Math.floor(Math.random() * 500));
+          console.log(`Question ${item.id}: ${record.error}; retrying in ${Math.round(delay / 1000)}s (attempt ${attempt + 1}/${maxAttempts}).`);
+          await sleep(delay);
         }
       }
 
-      consecutiveQuotaResponses = quotaHit ? consecutiveQuotaResponses + 1 : 0;
-      if (quotaHit && consecutiveQuotaResponses >= 2) {
-        // Two HTTP 429s in a row mean the hourly quota is exhausted. Stop instead of burning the rest of
-        // the batch, and do not count this second response against the question.
+      if (quotaHit) {
+        // The quota is spent for this hour. Keep the question exactly as it was (no failure charged), record
+        // the attempt for the ledger, and stop; everything not yet captured resumes in a later hourly run.
         info.stop_reason = 'quota_exhausted';
         upsertResult(
           report,
           {...(priorRows.get(item.id) || baseRow(item, {})), attempt_history: [...historyOf(item.id), ...attempts.map(a => ({...a, run_at: historyEntry.at}))].slice(-20)},
           cases,
         );
-        console.log(`Research quota exhausted at ${item.id} (HTTP 429 twice in a row). Stopping this run; the remaining questions resume next hour.`);
+        console.log(`Research quota exhausted at ${item.id} (HTTP 429). Stopping this run without charging the question; the remaining questions resume in a later run.`);
         break;
       }
-      if (quotaHit) outcome = {failure: attempts.at(-1) && {message: 'Research HTTP 429', detail: attempts.at(-1).detail}, record: attempts.at(-1)};
 
       const history = [...historyOf(item.id), ...attempts.map(a => ({...a, run_at: historyEntry.at}))].slice(-20);
       if (outcome && !outcome.failure) {
