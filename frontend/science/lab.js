@@ -56,7 +56,11 @@ const defaults = {
 const labels = {
   start_date: 'Start date · UTC',
   end_date: 'End date · UTC',
-  filename: 'Uploaded CSV filename',
+  filename: 'Uploaded data filename (.csv, .json, .xlsx, .fits)',
+  unit: 'Wavelength unit',
+  line_center: 'Line centre · wavelength unit',
+  window: 'Fit half-window · wavelength unit',
+  rest_wavelength: 'Rest wavelength · 0 to skip redshift',
   burns: 'Burns · m/s, comma separated',
   margin: 'Delta-v margin · %',
   minimum: 'Minimum period · days',
@@ -492,11 +496,13 @@ function openLab(initialKind) {
     for (const [key, value] of Object.entries(values)) {
       const label = el('label', null, labels[key] || key);
       let input;
-      if (key === 'body' || key === 'system') {
+      if (key === 'body' || key === 'system' || key === 'unit') {
         input = el('select');
         (key === 'body'
           ? ['Earth', 'Moon', 'Mars', 'Sun']
-          : ['Earth–Moon', 'Sun–Earth']
+          : key === 'unit'
+            ? ['Angstrom', 'nm', 'micron']
+            : ['Earth–Moon', 'Sun–Earth']
         ).forEach((v) => {
           const o = el('option', null, v);
           o.value = v;
