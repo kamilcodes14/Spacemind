@@ -12,7 +12,8 @@
     "eval:live": "node scripts/evaluate.mjs --live",
     "eval:fixtures": "node evals/build-fixtures-v2.mjs",
     "eval:review": "node scripts/review-evaluation.mjs",
-    "eval:compare": "node scripts/compare-evaluations.mjs"
+    "eval:compare": "node scripts/compare-evaluations.mjs",
+    "test:browser": "node tests/browser/mission-lab.browser.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.117.2",

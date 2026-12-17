@@ -106,14 +106,31 @@ export function validateTool(value) {
       dry: number(p, 'dry', 1, 1e12),
     };
     if (params.dry > params.wet) throw Error('Dry mass exceeds wet mass.');
-  } else if (['lightcurve', 'transit', 'hrdiagram'].includes(kind)) {
+  } else if (['lightcurve', 'transit', 'spectrum', 'hrdiagram'].includes(kind)) {
     params.filename = string(p, 'filename', 110);
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}\.csv$/.test(params.filename))
-      throw Error('Use a simple CSV filename.');
+    // Gaia HR diagrams read a SpaceMind CSV; the other tools accept CSV, JSON, XLSX and FITS tables.
+    const pattern =
+      kind === 'hrdiagram'
+        ? /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}\.csv$/i
+        : /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}\.(csv|json|xlsx|fits?)$/i;
+    if (!pattern.test(params.filename))
+      throw Error(
+        kind === 'hrdiagram'
+          ? 'Use a simple CSV filename.'
+          : 'Use a simple CSV, JSON, XLSX or FITS filename.',
+      );
     if (kind === 'transit') {
       params.minimum = number(p, 'minimum', 0.01, 1000);
       params.maximum = number(p, 'maximum', params.minimum + 0.001, 10000);
       params.duration = number(p, 'duration', 0.001, params.minimum * 0.5);
+    }
+    if (kind === 'spectrum') {
+      if (!['Angstrom', 'nm', 'micron'].includes(p.unit))
+        throw Error('Invalid unit.');
+      params.unit = p.unit;
+      params.line_center = number(p, 'line_center', 1e-3, 1e7);
+      params.window = number(p, 'window', 1e-6, params.line_center);
+      params.rest_wavelength = number(p, 'rest_wavelength', 0, 1e7);
     }
   } else if (kind === 'decay') {
     params = {
@@ -131,8 +148,9 @@ export function validateTool(value) {
 export const scienceInstructions = `For requests to calculate, simulate, visualize, query ephemerides, browse mission data or inspect space weather/launch schedules, use mode="science" and tool={kind,params} with exactly one supported schema below. Include answer: a short introduction that STATES assumptions and units; never claim a calculation ran or invent its output. Missing inputs: use mode="chat" and ask one specific clarification. Never substitute an orbit illustration for a requested numerical calculation.
 Supported tools:
 budget: {burns:"comma separated m/s values",margin:number,isp:number,wet:number,dry:number}. Margin percent; Isp seconds; masses kg.
-lightcurve: {filename:"uploaded.csv"}. CSV time in days and flux.
-transit: {filename:"uploaded.csv",minimum:number,maximum:number,duration:number}. Trial periods and duration in days.
+lightcurve: {filename:"uploaded.csv"}. Uploaded CSV, JSON, XLSX or FITS table with time in days and flux.
+transit: {filename:"uploaded.csv",minimum:number,maximum:number,duration:number}. Same file formats. Trial periods and duration in days.
+spectrum: {filename:"spectrum.csv",unit:"Angstrom"|"nm"|"micron",line_center:number,window:number,rest_wavelength:number}. Uploaded CSV, JSON, XLSX or FITS table with wavelength and flux. Fits one Gaussian line plus linear continuum within ±window of line_center (same unit as the wavelengths); rest_wavelength 0 skips the redshift. Ask for the line centre rather than guessing.
 hrdiagram: {filename:"spacemind-gaia.csv"}. Gaia CSV from the archive tool, uploaded into Python.
 decay: {altitude:number,days:number,ballistic:number,density:number,scale:number}. Earth altitude km, mass/(Cd*A) kg/m², density kg/m³ at initial altitude, exponential scale height km. Illustrative only; require user assumptions.
 gaia, esa, simbad, vizier: {ra:number,dec:number,radius:number}. Cone coordinates in ICRS degrees; radius .001–1 degrees. ESA uses XMM-Newton archive; VizieR uses Gaia DR3 catalogue.

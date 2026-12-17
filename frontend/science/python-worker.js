@@ -79,6 +79,15 @@ onmessage = async (e) => {
         'import micropip\nawait micropip.install("spiceypy==8.2.0")',
       );
     }
+    // Load any further bundled packages the script imports (pandas, openpyxl, ...), which are not preloaded.
+    try {
+      await py.loadPackagesFromImports(m.code);
+    } catch (e) {
+      throw Error(
+        'Could not load a package imported by this script: ' +
+          String(e.message || e),
+      );
+    }
     emit('status', 'Executing Python…');
     const started = performance.now();
     await py.runPythonAsync(
@@ -86,16 +95,23 @@ onmessage = async (e) => {
     );
     const inputs = [];
     let embeddedBytes = 0;
+    // SHA-256 is computed by Python's hashlib, not crypto.subtle: a blob worker created inside the
+    // opaque-origin sandbox is NOT a secure context in Chromium, so crypto.subtle is undefined here and
+    // hashing in JavaScript made every run fail as soon as a file had been uploaded.
+    const hashes = JSON.parse(
+      await py.runPythonAsync(
+        "import hashlib, os, json\n_h={}\nfor _n in sorted(os.listdir('/work')):\n    _p='/work/'+_n\n    if os.path.isfile(_p):\n        _d=hashlib.sha256()\n        with open(_p,'rb') as _f:\n            for _c in iter(lambda:_f.read(1<<20),b''): _d.update(_c)\n        _h[_n]=_d.hexdigest()\njson.dumps(_h)",
+      ),
+    );
     for (const name of py.FS.readdir('/work').filter(
       (n) => n !== '.' && n !== '..',
     )) {
       const stat = py.FS.stat('/work/' + name);
       if (!py.FS.isFile(stat.mode)) continue;
       const bytes = py.FS.readFile('/work/' + name);
-      const sha256 = Array.from(
-        new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
-        (v) => v.toString(16).padStart(2, '0'),
-      ).join('');
+      const sha256 = hashes[name];
+      if (!/^[0-9a-f]{64}$/.test(sha256 || ''))
+        throw Error('Could not checksum ' + name + '.');
       const item = { name, size_bytes: bytes.length, sha256 };
       if (m.includeInputs && embeddedBytes + bytes.length <= 16 * 1024 * 1024) {
         let binary = '';
