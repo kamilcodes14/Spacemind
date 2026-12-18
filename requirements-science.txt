@@ -4,3 +4,8 @@ numpy==2.3.5
 scipy==1.17.0
 astropy==8.0.2
 matplotlib==3.10.8
+batman-package==2.5.3
+emcee==3.1.6
+# batman-package imports distutils, which Python 3.12 removed; setuptools provides the shim.
+# Without it `import batman` fails on a clean 3.12 environment.
+setuptools==84.2.1
