@@ -580,7 +580,8 @@ $('chatForm').onsubmit = async (event) => {
         if (event === 'delta') {
           draft += data.text;
           draftAnswer.textContent = draft;
-          scrollBottom();
+          // Keep the viewport anchored near the start of this answer.
+          // Auto-scrolling on every token makes long responses jump to their end.
         }
       },
     });
@@ -635,7 +636,7 @@ $('chatForm').onsubmit = async (event) => {
     $('send').disabled = false;
     $('question').disabled = false;
     $('newChat').disabled = false;
-    scrollBottom();
+    // Do not force-scroll to the bottom after rendering a long answer.
     if (state.user) $('question').focus();
   }
 };
