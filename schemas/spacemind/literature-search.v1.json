@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spacemind.literature-search.v1",
+  "type": "object",
+  "required": ["schema", "query", "papers", "providers_requested"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "spacemind.literature-search.v1"},
+    "query": {"type": "string", "minLength": 1},
+    "papers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["provider", "title"],
+        "properties": {
+          "provider": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 1},
+          "doi": {"type": ["string", "null"]},
+          "year": {"type": ["integer", "null"]}
+        }
+      }
+    },
+    "providers_requested": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "providers_failed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["provider", "error"],
+        "properties": {
+          "provider": {"type": "string"},
+          "error": {"type": "string"}
+        }
+      }
+    }
+  }
+}
