@@ -1,0 +1,24 @@
+name: Reproducible experiments
+on:
+  pull_request:
+    paths:
+      - "src/science/reproducibility.py"
+      - "src/science/analysis.py"
+      - "tests/test_science_reproducibility.py"
+      - "tests/test_science_analysis.py"
+      - ".github/workflows/reproducible-experiments.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/science/reproducibility.py"
+      - "tests/test_science_reproducibility.py"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - run: python -m pytest tests/test_science_reproducibility.py tests/test_science_analysis.py -v
