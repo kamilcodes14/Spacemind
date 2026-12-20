@@ -199,7 +199,9 @@ async function openChat(id) {
   }
 }
 function formattedAnswer(answer) {
-  return safe(answer)
+  // Common TeX becomes readable text first; the result is still HTML-escaped below.
+  const text = window.SpaceMindEvidence?.mathText?.(answer) ?? answer;
+  return safe(text)
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/`([^`\n]+)`/g, '<code>$1</code>');
 }
@@ -227,6 +229,12 @@ function answerNotice(result) {
   const warnings = Array.isArray(result.warnings)
     ? result.warnings.filter((w) => typeof w === 'string')
     : [];
+  // This one message is authored by the server from a fixed template plus numbers it
+  // extracted from the explanation, so it is safe and useful to show verbatim.
+  const numberWarning = warnings.find((w) =>
+    w.startsWith('Numbers in the explanation do not match'),
+  );
+  if (numberWarning) return numberWarning;
   const uncertain =
     result.confident === false ||
     warnings.some((w) =>
