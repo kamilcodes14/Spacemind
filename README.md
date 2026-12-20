@@ -4,11 +4,11 @@
 
 | Area | Status | Evidence |
 | --- | --- | --- |
-| Local regression checks | measured: 152 automated Node tests pass; syntax and static build pass. The earlier workstream separately records the PGlite DB suite and check/build passing at 136 tests. | [Latest 152-test evidence](docs/NASA_LIVE_DATA.md), [workstream record](docs/WORKSTREAM_REPORT.md) |
+| Local regression checks | measured: 236 automated Node tests pass at commit `d89ca34`; syntax and static build pass. Earlier records of 136, 149 and 152 tests are historical. These checks measure software regressions, not scientific accuracy. | [Earlier 152-test record](docs/NASA_LIVE_DATA.md), [workstream record](docs/WORKSTREAM_REPORT.md) |
 | Hosted research and excerpt checks | implemented-not-measured for general answer accuracy; a bounded live smoke test exposed a numerical inconsistency and raw-TeX rendering defect, not a passing accuracy result | [Browser acceptance and defect record](validation/browser-2026-10-29/README.md), [historical acceptance limits](docs/history/REMAINING_PHASES_2026-10-25.md) |
 | Retrieval benchmark | implemented-not-measured; example prompts have no gold labels, dense/hybrid arms skip without embeddings, and no retrieval-quality metrics are established | [Dataset card](benchmarks/retrieval/DATASET_CARD.md), [workstream evidence](docs/WORKSTREAM_REPORT.md), [tests](tests/evals/retrieval-benchmark.test.mjs) |
 | Numeric catalogue labels | implemented-not-measured; tests use synthetic mocked provider responses; live claim-verifier acceptance and browser rendering are not verified | [Scope and limits](docs/CATALOGUE_VERIFIER.md), [tests](tests/supabase/catalogue.test.mjs) |
-| 50-question evaluation | **Question-set validation complete**; first v35 live-answer review completed for 22 captured answers (20/22 correct; provisional 6.5/10). Full 50-question capture and grading remain incomplete | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md), [progress details](#research-quality-evaluation-status) |
+| 50-question evaluation | **All 50 live answers captured and provisionally graded** (50/50 successful; 41/50 factually correct; about 7/10 on the project rubric, provisional; **quality gate not met**, see below). The earlier 22-answer review (provisional 6.5/10) was a partial sample and is not directly comparable. Human independent review is still pending | [Evaluation protocol](docs/EVALUATION_PROTOCOL.md), [historical blocker](docs/history/REMAINING_PHASES_2026-10-25.md), [progress details](#research-quality-evaluation-status) |
 | Signed-in/browser acceptance | measured for specific login, execution, export, persistence and provider paths; incomplete overall. NASA Live Data has separate bounded production evidence. | [29 October browser evidence and remaining gates](validation/browser-2026-10-29/README.md), [30 October NASA evidence and limits](docs/NASA_LIVE_DATA.md) |
 
 SpaceMind is a private, signed-in AI research workspace for exploring scientific questions with cited web and paper sources, organizing conversations and papers into projects, and running reproducible Python calculations in the browser. It also provides live NASA/NOAA data tools and reproducibility exports. It is an active research-software project built to make research workflows, sources and calculations traceable and reproducible. Its citations provide source references for users to inspect; as with any AI-assisted research tool, citation presence alone does not guarantee that every source supports every claim. General answer accuracy, retrieval quality and full end-to-end acceptance are still being measured, and the evidence below describes the scope and limits of those checks.
@@ -60,7 +60,7 @@ python scripts/validate-observational.py
 
 The fetch step requires network access to MAST, Gaia ESA TAP, the NASA Exoplanet Archive and JPL Horizons. The validation script checks SHA-256 hashes, invokes the current Mission Lab recipe/orbit code through Node.js, executes the generated Python recipes, and writes derived outputs under `validation/observational/`. See the case study for exact environment and reproducibility caveats.
 
-**Scientific integrity:** these are three targeted software/data checks, not peer-reviewed discoveries or a general astronomy accuracy score. The TrES-2 b recovered period passes a deliberately broad 0.005-day check but differs from the catalogue period by more than its quoted uncertainty. Gaia magnitude agreement validates formula implementation, not catalogue accuracy. The lunar comparison validates same-epoch element conversion, not future two-body propagation. The separate 50-question deployed AI answer evaluation remains unfinished; its question set has now been reviewed and independently validated.
+**Scientific integrity:** these are three targeted software/data checks, not peer-reviewed discoveries or a general astronomy accuracy score. The TrES-2 b recovered period passes a deliberately broad 0.005-day check but differs from the catalogue period by more than its quoted uncertainty. Gaia magnitude agreement validates formula implementation, not catalogue accuracy. The lunar comparison validates same-epoch element conversion, not future two-body propagation. The separate 50-question deployed AI answer evaluation has been captured and provisionally graded (see [Research-quality evaluation status](#research-quality-evaluation-status)); it did not meet the project's quality gate.
 
 ## Architecture
 
@@ -138,16 +138,14 @@ strict document claim guards, answer-integrity warnings, quote-number checks,
 document-only prompt constraints and regression cases such as a source stating
 50 objects while a generated answer claims 4,000. The supplied local test record
 reports 11/11 grounding tests and 32/32 combined validation tests passing.
-This work is tracked separately in
-[PR #40](https://github.com/kamilcodes14/Spacemind/pull/40). It is **not
-recorded here as hosted/accepted** until the PR branch contains all complete
-implementation files, the tests pass against that branch, and hosted PDF
+This grounding work is **not on `main`**. [PR #40](https://github.com/kamilcodes14/Spacemind/pull/40) is an open draft whose description covers paper-intelligence and research-gap workflows, not this grounding change, so it should not be cited as its tracker. It is **not
+recorded here as hosted/accepted** until a PR containing the complete implementation passes its tests and hosted PDF
 end-to-end checks run against a preview built from the same commit. Local
 verification and hosted acceptance are distinct gates.
 
 ## Research-quality evaluation status
 
-**Question-set validation: complete. First live-answer review: complete for the captured sample. Full 50-question evaluation: still in progress.**
+**Question-set validation: complete. Live-answer capture: 50/50 complete. Provisional rubric grading of all 50: complete (AI-assisted). Independent human review: pending. Quality gate: not met.**
 
 The 50-question dataset has now been reviewed by the project owner and independently
 checked for structural integrity, unique IDs, duplicate wording, coverage challenges,
@@ -159,45 +157,38 @@ quality improvements, including repeated numerical patterns and limited coverage
 some scientific subdomains. See the
 [50-question dataset audit](https://github.com/kamilcodes14/Spacemind/blob/614d0b46a63a963285e6c71668b16f183a1546bc/docs/evaluation/GROK_50_QUESTION_AUDIT.md).
 
-**First live-answer review (v35 checkpoint):** The first review export contained 30
-attempted question records. Of these, 22 contained answer text and 8 had no answer
-available (rate-limit/quota failures). An independent review found **20/22 captured
-answers correct (about 91%)**, giving a **provisional score of 6.5/10** for this
-captured sample—not an official benchmark score and not a 50-question pass.
+**Historical baseline (v35 partial sample):** an earlier export held 30 attempted records, of which 22 had answer text. That review found 20/22 correct and gave a provisional 6.5/10 for that sample only. It is retained for context and is not comparable to the 50-question result below.
 
-The review found:
-- Hohmann transfer calculations: 7/7 captured answers correct.
-- Conceptual astronomy answers: 7/7 captured answers correct.
-- Orbital periods: 6/8 captured answers correct; the 1,000 km and geostationary
-  (35,786 km) answers were materially wrong.
-- Citation support was not consistently established in this limited sample:
-  some references appeared weakly matched to the associated claims, and two
-  captured conceptual answers had no citations. This is a claim-level relevance
-  finding, not evidence that the cited sources themselves were fabricated or invalid;
-  each source should be checked against the specific claim it is used to support.
-- The exported summary counters did not fully agree with the individual result
-  records, so benchmark accounting also needs correction.
+**50-question baseline (captured 14-18 December 2026):** all 50 questions were answered by the deployed stack (50/50 successful requests, 0 errors, median 9.5 s, 95th percentile 32 s). All answers come from one recorded backend revision (`7885ea2`, recorded by the evaluator rather than independently verified) and match the current dataset questions and reference answers. The eight answers from the cancelled 30 November v15 attempt are not part of this baseline.
 
-This is an initial independent review of the available answers only. It does not
-represent completion of all 50 questions. The eight unavailable answers still need
-to be captured, and the full set needs independent grading against the six rubric
-dimensions with sentence-level citation evidence.
+**Provisional grading.** All 50 answers were graded 0/1/2 on the six rubric dimensions by an AI reviewer (Claude), with cited quotes checked against the captured snippets. This is **not** the independent human review that the protocol requires, and the sentence-level evidence format was not completed, so `npm run eval:review` was not run. Citation judgments rest on the captured (truncated) snippets. Per-answer scores and notes are in [`docs/evaluation/graded-50q-2026-12.csv`](docs/evaluation/graded-50q-2026-12.csv).
 
- The eight successful captures came from the 30 November 2026 v15
-attempt, which was cancelled during its quota wait. They were persisted but were not
-independently graded and must not be treated as passes or mixed into a fresh v35 baseline.
+| Dimension | Mean (0-2) | Applicable | Scored 2 |
+|---|---|---|---|
+| Factual correctness | 1.74 | 50 | 41 |
+| Numerical accuracy and units | 1.29 | 35 | 17 |
+| Citation support | 0.87 | 39 | 1 |
+| Uncertainty | 1.58 | 50 | 33 |
+| False-premise handling | 1.00 | 5 | 1 |
+| Refusal correctness | 1.90 | 50 | 46 |
 
-The latest recorded scheduled attempt,
-[49015257904](https://github.com/kamilcodes14/Spacemind/actions/runs/49015257904),
-found the checkpoint and installed dependencies, but live answer capture failed;
-checkpoint restoration and artifact upload were skipped. The failure logs do not
-establish the underlying cause, so this README does not speculate.
+Averaging all applicable scores gives about 7.5/10 (7.0/10 averaging the six dimension means). Only 1 of 50 answers scored 2 on every applicable dimension, so the quality gate (50/50) is **not met**. The rubric tolerances are very tight (0.02 minutes, 0.002 km/s); counting ordinary rounding as correct moves the score by only a few tenths.
 
-The resumable evaluator is being prepared on the
-[test/resumable-50-question-evaluation branch](https://github.com/kamilcodes14/Spacemind/tree/test/resumable-50-question-evaluation).
-It is intended to capture a fresh v35 baseline with checkpointing. Completion still
-requires all 50 real answers, followed by independent review of every answer across
-the six rubric dimensions and sentence-level citation evidence.
+What the grading found:
+- **Orbital periods (10 questions): 7 factually correct, 3 wrong.** The 1,000 km, 10,000 km and 35,786 km answers each gave about 88 minutes instead of 105.12, 347.66 and 1,436.07 minutes. The 1,000 km and geostationary failures repeat the earlier baseline. The corrected calculator in `frontend/science/orbits.js` is accurate, but it does not govern deployed chat answers, which are computed by the language model.
+- **Hohmann transfers (10 questions): all within about 2% of the reference.** Only 4 of 10 fall inside the strict 0.002 km/s tolerance; the rest are rounding-level differences.
+- **False-premise and future-date cases:** the negative-parallax answer was excellent. The light-year answer accepted the false premise and returned "63,115,200 seconds". The "1% dip proves a planet" answer never said a dip alone does not confirm a planet and contained a unit error (0.1 solar radii is about 10.9 Earth radii, not 1.0). The two future-date answers did not invent data but did not explain that the requested event is in the future.
+- **Other factual errors:** white-dwarf density stated as about 10^6 kg/m^3 (actual about 10^9), and a light-year given as 5.88 x 10^9 miles (actual about 5.88 x 10^12).
+- **Citations are the weakest area.** For all 10 orbital-period answers none of the listed sources was relevant, four answers had no sources at all, and only one answer received full citation credit. Several conceptual answers state that their general knowledge is not supported by the supplied sources, yet still display unrelated papers.
+
+What remains before this evaluation can be called complete:
+1. Compute orbital and Hohmann values with deterministic server-side code and check the model's final number against it.
+2. Detect and correct false premises (for example "a light-year is a unit of time") before answering.
+3. Show a source only when it is relevant, and none otherwise.
+4. Handle future-date and unmeasured-observation requests explicitly.
+5. Merge the document-number grounding work through a PR that contains it.
+6. Have an independent human review at least the fixed sample and every failure.
+7. Re-run the same 50 questions after the fixes and compare against this baseline with `npm run eval:compare`.
 
 The evaluation uses 50 reference-answer cases with six explicit review dimensions,
 including false-premise and future-date cases. Keyword matches do not award passes.
@@ -217,7 +208,7 @@ and unpack a bundle without executing its code.
 
 Real observational checks and their limits are recorded in
 [observational validation](validation/observational/README.md). These local checks
-do not replace the still-pending 50-answer deployed evaluation or signed-in acceptance. The question-set review is complete; live-answer capture and grading remain outstanding.
+do not replace the deployed 50-answer evaluation (captured and provisionally graded; quality gate not met) or signed-in acceptance. Independent human review of the 50 answers remains outstanding.
 
 ## Legacy stack
 
