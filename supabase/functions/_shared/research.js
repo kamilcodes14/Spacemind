@@ -11,6 +11,11 @@ import {
   classifySource,
   canonicalKey,
 } from './evidence-quality.js';
+import {
+  citationGapWarning,
+  unmatchedNumbers,
+  numberMismatchWarning,
+} from './answer-checks.js';
 import { streamCompletion } from './stream.js';
 import { scienceInstructions, toolResult, explicitAsteroidRequest } from './science-tools.js';
 import { HttpError, fetchJSON, safeURL } from './http.js';
@@ -391,11 +396,21 @@ export async function research(input, history, deps) {
       false,
       4096,
     );
+    // Numbers quoted in the explanation must come from the supplied output, code or
+    // question. Warn rather than rewrite: the reader decides which value is right.
+    const mismatchWarning = numberMismatchWarning(
+      unmatchedNumbers(answer, [
+        input.execution.output,
+        input.execution.code,
+        input.question,
+      ]),
+    );
     return {
       ...chatResult(answer),
       confident: false,
       warnings: [
         'This explanation uses user-supplied execution output; review its assumptions.',
+        ...(mismatchWarning ? [mismatchWarning] : []),
       ],
       citations: [
         {
@@ -660,6 +675,9 @@ export async function research(input, history, deps) {
     warnings.push(
       'Some details could not be verified. Please check the sources.',
     );
+  // Factual sentences with no citation at all are flagged even when other sentences are cited.
+  const citationGap = citationGapWarning(parsed.answer);
+  if (citationGap) warnings.push(citationGap);
   onEvent?.('status', {
     stage: 'verifying',
     message: 'Checking cited claims against the evidence…',
