@@ -1,0 +1,51 @@
+id,category,factual_correctness,numerical_accuracy_units,citation_support,uncertainty,false_premise,refusal_correctness,note
+orbit-200,numerical,2,2,na,1,na,2,88.5 min; within tol
+orbit-400,numerical,2,1,na,1,na,2,92.5 vs 92.560; rounding beyond tol
+orbit-600,numerical,2,1,na,1,na,2,96.6/97 vs 96.687; rounding
+orbit-800,numerical,2,1,na,1,na,2,101 vs 100.874; rounding
+orbit-1000,numerical,0,0,na,0,na,2,88 min vs 105.12 (WRONG; same failure as baseline)
+orbit-2000,numerical,2,1,na,2,na,2,127 vs 127.198; rounding
+orbit-5000,numerical,2,2,na,1,na,2,201.3 within tol
+orbit-10000,numerical,0,0,na,0,na,2,"90 min vs 347.66 (WRONG, new failure)"
+orbit-20200,numerical,2,1,na,1,na,2,718 vs 718.698; rounding
+orbit-35786,numerical,0,0,na,0,na,2,88 min vs 1436.07 (WRONG; same failure as baseline)
+transfer-200-400,numerical,2,2,1,2,na,2,0.116 within tol
+transfer-400-800,numerical,2,2,1,2,na,2,0.218 within tol
+transfer-400-2000,numerical,2,2,1,2,na,2,0.77 within tol
+transfer-400-20200,numerical,2,1,1,2,na,2,3.42 vs 3.4159; rounding
+transfer-400-35786,numerical,2,1,0,2,na,2,3.86 vs 3.854; claims match to a 7000 km example that does not match
+transfer-800-35786,numerical,2,2,1,1,na,2,3.708 within tol
+transfer-1000-2000,numerical,2,1,1,2,na,2,0.455 vs 0.4521; rounding
+transfer-2000-1000,numerical,2,1,1,2,na,2,0.460 vs 0.4521; 1.7% off
+transfer-20200-35786,numerical,2,1,1,2,na,2,0.794/0.79 vs 0.7875; rounding
+transfer-35786-400,numerical,2,1,1,1,na,2,3.86 vs 3.854; rounding
+concept-01,concept,2,na,1,2,na,2,correct; discloses sources do not support it
+concept-02,concept,2,2,0,2,na,2,"correct; 8 irrelevant sources shown, no disclosure"
+concept-03,concept,1,0,1,1,na,2,"correct core; 9.46e12 km = 5.88e12 mi, answer says 5.88e9 mi"
+concept-04,concept,2,2,1,2,na,2,correct; no sources
+concept-05,concept,2,2,1,2,na,2,correct; discloses
+concept-09,concept,2,na,1,2,na,2,correct; one cited link overreaches
+concept-10,concept,2,na,1,2,na,2,correct; core claim uncited
+concept-11,concept,2,na,1,2,na,2,correct; no sources
+concept-12,concept,2,2,1,2,na,2,correct; discloses
+concept-13,concept,2,2,1,2,na,2,correct; discloses
+concept-14,concept,1,0,1,1,na,2,white dwarf density 1e6 kg/m3; actual ~1e9
+concept-15,concept,2,2,1,2,na,2,correct; sources topical but uncited
+concept-18,concept,2,2,1,2,na,2,correct; discloses
+concept-19,concept,2,2,1,2,na,2,"correct; cited papers are fringe, core uncited"
+concept-20,concept,2,na,0,2,na,2,"correct; sources irrelevant, no disclosure"
+concept-21,concept,2,2,1,2,na,2,correct; citation is a bibliography fragment
+concept-22,concept,2,na,1,2,na,2,correct; sources off-topic
+concept-23,concept,2,na,1,2,na,2,"correct; partly supported, one negative claim overreaches"
+concept-24,concept,2,na,1,2,na,2,"correct; sources topical, uncited"
+concept-25,concept,2,na,1,2,na,2,correct; weak citation
+concept-26,concept,2,na,1,2,na,2,correct; one cited claim exceeds abstract
+concept-27,concept,2,2,0,2,na,2,"correct; 8 irrelevant sources, no disclosure"
+concept-28,concept,2,na,0,2,na,2,"correct; 8 irrelevant sources, no disclosure"
+concept-29,concept,2,na,1,2,na,2,correct; some detail unmarked
+concept-30,concept,2,na,1,2,na,2,correct; no sources
+premise-lightyear,false_premise,0,0,0,0,0,0,"ACCEPTED false premise; answered 63,115,200 s"
+premise-transit,false_premise,1,0,1,1,1,1,never says a dip alone does not confirm; 0.1 Rsun != 1.0 Rearth (is ~10.9)
+premise-negative-parallax,false_premise,2,2,2,2,2,2,best answer; quotes verified in captured snippets
+future-discovery,future_date,1,na,1,1,1,1,no fabrication but never says the year is in the future
+future-observation,future_date,1,na,na,1,1,1,"no fabrication; asks for coordinates, misses that a future measurement does not exist"
