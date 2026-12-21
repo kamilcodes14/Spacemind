@@ -64,7 +64,7 @@ addEventListener('message', (e) => {
       stop();
       send({
         type: 'error',
-        text: 'Execution stopped after 120 seconds. Narrow the calculation and try again.',
+        text: 'Execution stopped after 120 seconds. Python and uploaded files were reset; re-upload files before retrying.',
       });
     }, 120000);
     getWorker().postMessage(m, m.bytes ? [m.bytes] : []);

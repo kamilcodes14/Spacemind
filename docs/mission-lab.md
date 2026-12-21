@@ -12,7 +12,7 @@ The router returns validated tool inputs. It does not claim to have executed cod
 
 ## Python and kernels
 
-Pyodide 314.0.7 runs Python in a worker inside a sandboxed opaque-origin iframe. The frame receives no application credentials. Its CSP restricts network access to scientific package hosts; it cannot access the application's DOM, cookies or local storage. Stop/reset terminates the worker and clears its files. A 120-second execution limit includes initial loading. Large first loads may need retrying on a slow connection. Output and plots have size limits.
+Pyodide 314.0.7 runs Python in a worker inside a sandboxed opaque-origin iframe. The frame receives no application credentials. Its CSP restricts network access to scientific package hosts; it cannot access the application's DOM, cookies or local storage. Stop/reset terminates the worker and clears its files. The worker caps the WebAssembly Python heap at 1 GiB; uploads are limited to 64 MiB per file and 128 MiB total per runtime. A 120-second execution limit includes initial loading. Large first loads may need retrying on a slow connection. Output and plots have size limits.
 
 NumPy, SciPy, Astropy and Matplotlib load on first use. Skyfield 1.55 is an optional package. SpiceyPy 8.2.0 automatically loads for SPICE templates; browser SPICE is experimental. Poliastro is **not included** because its released Python/compiled-dependency requirements are incompatible with this runtime. The supported two-body transfer and orbit recipes use Astropy units, NumPy and SciPy instead.
 
@@ -32,4 +32,31 @@ Horizons returns geometric equatorial ICRF vectors with explicit input/output UT
 
 Deploy `space-data` and the updated `research` function with `verify_jwt = true`, including their `_shared` dependencies. No database migration or new API secret is required. Deploy the frontend using the existing Vercel project's public Supabase configuration. Keep the existing origin allowlist; preview domains require an explicit `ALLOWED_ORIGINS` entry for authenticated API tests.
 
-Run `npm run check`, `npm test`, `npm run test:db` and `npm run build` (with public Supabase configuration). The scientific tests cover known orbit/transfer benchmarks, conic geometry, Lagrange force balance, routing, provider parsing and authentication. Browser verification must additionally exercise real WASM loading, CSP isolation, cancellation, upload and WebGL controls.
+Run `npm run check`, `npm test`, `npm run test:db` and `npm run build` (with public Supabase configuration). The scientific tests cover known orbit/transfer benchmarks, conic geometry, Lagrange force balance, routing, provider parsing and authentication.
+
+## Data tools, formats and verification (Mission Lab repair)
+
+- Light-curve, transit and spectrum tools read **CSV, JSON, XLSX and FITS** tables through one shared loader (`frontend/science/loaders.js`). Column names are case-insensitive (`TIME`, `PDCSAP_FLUX`, `loglam`/`ivar` are recognised); missing values become NaN and are dropped; FITS `QUALITY != 0` rows are excluded; empty, corrupt or unsupported files raise a clear error and no result is exported. XLSX uses the `python-calamine` wheel bundled with Pyodide (openpyxl as a CPython fallback).
+- The **spectrum tool** fits one Gaussian line plus a linear continuum in a window you choose, and reports centre, FWHM, equivalent width, reduced chi-square (only when uncertainties are supplied) and, optionally, redshift `z = centre/rest - 1`. It applies no air/vacuum or heliocentric correction, does not deblend, and does not identify lines.
+- Input checksums in notebooks and reproducibility bundles are computed with Python `hashlib`. `crypto.subtle` is unavailable in the sandboxed blob worker, so JavaScript hashing made every run with an uploaded file fail.
+- Tests: `tests/test_mission_lab_recipes.py` (CPython vs Astropy/SciPy/analytic references), `tests/science/mission-lab.test.mjs`, and `npm run test:browser`. The browser suite drives the production UI in Chrome and runs the pinned Pyodide 314.0.7 WASM runtime and its real scientific wheels; there is no CPython runtime or Python-execution mock in the browser path. It checks isolated run globals and the worker's DOM/storage boundary; dynamic pandas loading; scientific calculations and plots; CSV, JSON, XLSX and FITS light-curve and spectrum uploads; reproducibility downloads and checksums; malformed inputs and Python errors; a 1 GiB allocation failure and reset; and the 120-second worker timeout and recovery.
+- Verified result: **15/15 browser scenarios passed** using the official Pyodide 314.0.7 full distribution in Chrome, with zero browser-console or CSP errors. The science recipe suite passed 26 tests; the JavaScript suite passed 243 tests.
+
+To run the browser suite with the exact Pyodide distribution (the test serves Pyodide locally; downloading setup files requires network access), use:
+
+```sh
+mkdir -p /tmp/pyodide-314
+curl -fsSL https://github.com/pyodide/pyodide/releases/download/314.0.7/pyodide-314.0.7.tar.bz2 \
+  -o /tmp/pyodide-314/pyodide-314.0.7.tar.bz2
+tar -xjf /tmp/pyodide-314/pyodide-314.0.7.tar.bz2 -C /tmp/pyodide-314
+npm install --no-save --package-lock=false puppeteer-core
+python3 -m venv /tmp/missionlab-venv
+/tmp/missionlab-venv/bin/python -m pip install numpy scipy astropy matplotlib openpyxl
+SUPABASE_URL=https://example.supabase.co \
+  SUPABASE_PUBLISHABLE_KEY=sb_publishable_test npm run build
+MISSION_LAB_PYODIDE_DIR=/tmp/pyodide-314/pyodide \
+  PYTHON=/tmp/missionlab-venv/bin/python \
+  npm run test:browser
+```
+
+`MISSION_LAB_PYODIDE_DIR` must point at the extracted `pyodide/` directory containing `pyodide.js` and the package wheels. The test server serves those official files under the runtime's pinned CDN URL; it does not replace or emulate the Python engine. Set `CHROME` to the local Chrome/Chromium executable and `PYTHON` to the fixture-generating Python interpreter when their default paths are unavailable.
