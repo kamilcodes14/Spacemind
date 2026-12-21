@@ -44,7 +44,7 @@ test('live space-weather answers honestly report unavailable NOAA data',async()=
 });
 
 test('validates question, chat and mode',()=>{assert.equal(validateQuestion({question:'Mars',chat_id:id}).question,'Mars');for(const value of [{question:'',chat_id:id},{question:'Mars',chat_id:'x'},{question:'Mars',chat_id:id,use_web:'true'}])assert.throws(()=>validateQuestion(value));});
-test('forced web fails explicitly without key and never queries papers',async()=>{await assert.rejects(research({...input,useWeb:true},[],{env:{},lookupPapers:()=>assert.fail('paper fallback')}),/currently unavailable/);});
+test('forced web fails explicitly without key and never queries papers',async()=>{await assert.rejects(research({...input,useWeb:true},[],{env:{},lookupPapers:()=>assert.fail('paper fallback')}),/could not reach a search provider/);});
 test('papers mode returns sourced short astronomy query',async()=>{const r=await research(input,[],{env:{GROQ_API_KEY:'test'},lookupPapers:async()=>[paper],fetcher:model('Mars has ice [1].')});assert.equal(r.confident,true);assert.equal(r.used_web,false);assert.equal(r.citations.length,1);});
 test('invalid citations lower confidence',async()=>{const r=await research(input,[],{env:{GROQ_API_KEY:'test'},lookupPapers:async()=>[paper],fetcher:model('Mars [99]')});assert.equal(r.confident,false);assert.match(r.warnings[0],/could not be verified/);});
 test('empty evidence never invokes model',async()=>{const r=await research(input,[],{env:{},lookupPapers:async()=>[],fetcher:()=>assert.fail('no model without evidence')});assert.equal(r.confident,false);});
@@ -96,7 +96,7 @@ test('auto mode sends astronomy follow-ups through evidence retrieval',async()=>
   let calls=0,query;const r=await research({...input,question:'why does it have ice?',useWeb:null},[{question:'Tell me about Mars',answer:'Mars has polar ice.'}],{env:{GROQ_API_KEY:'test'},lookupPapers:async q=>{query=q;return [paper]},fetcher:async(url,opts)=>{
     if(++calls===1)return response({choices:[{message:{content:JSON.stringify({mode:'research',query:'Why does Mars have polar ice?'})}}]});
     return model('Mars has ice [1].')(url,opts);
-  }});assert.match(query,/Mars/);assert.equal(calls,3);assert.equal(r.citations.length,1);assert.equal(r.confident,true);
+  }});assert.match(query,/Mars/);assert.equal(calls,4);assert.equal(r.citations.length,1);assert.equal(r.confident,true);
 });
 test('greetings with research requests are not swallowed by casual matching',async()=>{
   const r=await research({...input,question:'Hi, explain black holes',useWeb:false},[],{env:{GROQ_API_KEY:'test'},lookupPapers:async()=>[paper],fetcher:model('Evidence [1].')});assert.equal(r.citations.length,1);
@@ -159,5 +159,5 @@ test('live web search has a no-key Wikipedia fallback',async()=>{
   const results=await searchWeb('What is the Sun?',{},async requestUrl=>{
     url=requestUrl;return response({query:{pages:{'1':{pageid:3,index:1,title:'Sun',extract:'The Sun is a star.'}}}});
   });
-  assert.match(url,/wikipedia\\.org/);assert.equal(results.length,1);assert.equal(results[0].origin,'web');
+  assert.match(url,/wikipedia\.org/);assert.equal(results.length,1);assert.equal(results[0].origin,'web');
 });

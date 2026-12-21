@@ -1,4 +1,50 @@
 // PDF parsing adapter is injected so extraction limits and cancellation can be tested.
+function textFromItems(items) {
+  const positioned = items
+    .filter((item) => typeof item?.str === 'string' && item.str.length)
+    .map((item, index) => ({
+      text: item.str.replace(/\u0000/g, ''),
+      index,
+      x: Number(item.transform?.[4]),
+      y: Number(item.transform?.[5]),
+      width: Number(item.width),
+      height: Math.abs(Number(item.height || item.transform?.[3])),
+    }));
+
+  if (!positioned.length) return '';
+  if (positioned.some((item) => !Number.isFinite(item.x) || !Number.isFinite(item.y)))
+    return positioned.map((item) => item.text).join(' ');
+
+  positioned.sort((a, b) => b.y - a.y || a.x - b.x || a.index - b.index);
+  const lines = [];
+  for (const item of positioned) {
+    let line = lines.at(-1);
+    if (!line || Math.abs(line.y - item.y) > 3) {
+      line = { y: item.y, items: [] };
+      lines.push(line);
+    }
+    line.items.push(item);
+  }
+
+  return lines
+    .map(({ items: lineItems }) => {
+      let text = '';
+      let previous;
+      for (const item of lineItems) {
+        if (previous) {
+          const right = previous.x + (Number.isFinite(previous.width) ? previous.width : 0);
+          const gap = item.x - right;
+          const fontSize = Math.max(previous.height || 0, item.height || 0, 1);
+          text += gap > Math.max(12, fontSize * 1.5) ? '\t' : ' ';
+        }
+        text += item.text;
+        previous = item;
+      }
+      return text.trimEnd();
+    })
+    .join('\n');
+}
+
 export async function extractPaperPDF(
   file,
   { getDocument, parserVersion, signal, onProgress = () => {} },
@@ -47,17 +93,7 @@ export async function extractPaperPDF(
       try {
         const content = await page.getTextContent();
         check();
-        let lastY = null,
-          line = '';
-        for (const item of content.items) {
-          if (!('str' in item)) continue;
-          const y = Math.round(item.transform[5]);
-          if (lastY !== null && Math.abs(y - lastY) > 3) line += '\n';
-          line += item.str + ' ';
-          if (item.hasEOL) line += '\n';
-          lastY = y;
-        }
-        const text = line.replace(/\u0000/g, '');
+        const text = textFromItems(content.items);
         if (text.length > 50000)
           throw Error(
             `Page ${n} exceeds the text limit. Split the PDF; no text was silently truncated or saved.`,
@@ -79,7 +115,8 @@ export async function extractPaperPDF(
         'No usable text was found. Scanned PDFs need OCR before upload.',
       );
     const warnings = [
-      'Text extraction may lose equation symbols, column order and table alignment. Check against the original PDF.',
+      'PDF.js preserves available glyphs and spatial order, but equation structure and multi-column reading order may still be ambiguous. Check the original PDF.',
+      'Wide horizontal gaps are represented as tabs as a layout aid; table boundaries are not guaranteed.',
     ];
     if (sparse.length)
       warnings.push(
@@ -97,7 +134,8 @@ export async function extractPaperPDF(
         parser: 'pdfjs-dist',
         parser_version: parserVersion,
         extraction: 'PDF text only; no OCR',
-        extraction_warnings: warnings,
+          layout: 'Position-aware lines; wide horizontal gaps are separated with tabs.',
+          extraction_warnings: warnings,
         sparse_pages: sparse,
       },
       pages,

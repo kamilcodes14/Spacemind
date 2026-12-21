@@ -259,7 +259,7 @@ async function viewPaper(id) {
       el('h3', p.title),
       el(
         'p',
-        'Extracted text may lose mathematical symbols, reading order and table columns. Compare it with the original PDF before citing.',
+        'Extracted text preserves available symbols and some column spacing, but equations, table structure and reading order may still be ambiguous. Scanned pages are not OCR-processed. Check the original PDF before citing.',
         'notice',
       ),
     );
@@ -408,7 +408,7 @@ async function open() {
           upload,
           el(
             'p',
-            'PDF text is saved privately to your account. Up to 20 MB / 100 pages; scanned pages need OCR. Check equations and table layout against the original.',
+            'PDF text is saved privately to your account. Up to 20 MB / 100 pages; scanned pages are not OCR-processed. Spatial gaps may preserve columns as tabs, but check equations and table layout against the original.',
             'science-note',
           ),
           status,
