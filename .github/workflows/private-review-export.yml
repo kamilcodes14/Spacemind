@@ -1,0 +1,56 @@
+name: Private review export (passphrase)
+
+# Decrypts a stored evaluation checkpoint inside the runner (which already holds
+# EVAL_CHECKPOINT_KEY) and re-encrypts it with a passphrase chosen by the owner.
+# Needs repository secret REVIEW_EXPORT_PASSPHRASE (20+ characters).
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run ID that holds the evaluation-checkpoint artifact'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  private-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download the evaluation checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: evaluation-checkpoint
+          run-id: ${{ inputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: evals/checkpoint
+
+      - name: Decrypt in the runner and re-encrypt with the owner passphrase
+        env:
+          EVAL_CHECKPOINT_KEY: ${{ secrets.EVAL_CHECKPOINT_KEY }}
+          EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
+          REVIEW_EXPORT_PASSPHRASE: ${{ secrets.REVIEW_EXPORT_PASSPHRASE }}
+          REPORT_PATH: ${{ runner.temp }}/spacemind-report.json
+        run: |
+          set -euo pipefail
+          node scripts/decrypt-evaluation-checkpoint.mjs evals/checkpoint/latest-report.json "$REPORT_PATH"
+          mkdir -p secure-export
+          node scripts/encrypt-review-export.mjs "$REPORT_PATH" secure-export/review-export.enc
+          rm -f "$REPORT_PATH"
+
+      - name: Upload the encrypted export (1 day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: private-review-export
+          path: secure-export/review-export.enc
+          if-no-files-found: error
+          retention-days: 1

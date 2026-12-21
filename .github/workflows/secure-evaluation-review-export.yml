@@ -1,0 +1,81 @@
+name: Secure evaluation review export
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  secure-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download the confirmed evaluation checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: evaluation-checkpoint
+          run-id: 49880863282
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: evals/checkpoint
+
+      - name: Decrypt in runner and encrypt for private handoff
+        env:
+          EVAL_CHECKPOINT_KEY: ${{ secrets.EVAL_CHECKPOINT_KEY }}
+          EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
+          REPORT_PATH: ${{ runner.temp }}/spacemind-report.json
+          PUBLIC_KEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuSiU6s7pZxloB9KdlOXk
+            dnwvzpatE1fYsyvEoNsYQdywyn40eAktK3XwD832RG2Ogeo8YrZqQXWQXFKrRctq
+            yp/yvGztQvMdsCefvA+WATXwW1d73DNok9JrES0GUNasZye2SK6S0v45K1gsArId
+            PzyzzG/Px5//apTZsxKb1cxKYwYwrEMBKaJESD5TzbI82Mhb+IA0mE9pT+U6oybL
+            7Y/4y7FQUfjQRV8Z56M0r5h2fp44BE8reoHwESiTZuAjTf7pn1+FxQ3lMvbXg0A3
+            V7xOrv+PUJM183wJMIWA+ZjZLHwsbJW81eeO1vt2+X27xb/D9UqAIFBjAZosdXQ0
+            6n4N3BXphATvYJFsCTaja558+T/aFeo9LGXupcNG4h4FG831nIUJ+Uoe03Uf2T/f
+            cCxiums9xh4GQ1xU/JCK8b6vK6KQ6JzoxkiE5eTe5+Ye2RcMs+3492QTBiLOVjn8
+            bQ4PMtzl+rARh+bOTo2+ivQjHhlNiyxbAk4UhPr/QyzTAgMBAAE=
+            -----END PUBLIC KEY-----
+        run: |
+          node scripts/decrypt-evaluation-checkpoint.mjs evals/checkpoint/latest-report.json "$REPORT_PATH"
+          node --input-type=module <<'NODE'
+          import { readFile, writeFile, mkdir } from 'node:fs/promises';
+          import { createCipheriv, randomBytes, publicEncrypt, constants } from 'node:crypto';
+          import { join } from 'node:path';
+
+          const plaintext = await readFile(process.env.REPORT_PATH);
+          const aesKey = randomBytes(32);
+          const iv = randomBytes(12);
+          const cipher = createCipheriv('aes-256-gcm', aesKey, iv);
+          const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+          const wrappedKey = publicEncrypt({
+            key: process.env.PUBLIC_KEY,
+            padding: constants.RSA_PKCS1_OAEP_PADDING,
+            oaepHash: 'sha256'
+          }, aesKey);
+          await mkdir('secure-export', { recursive: true });
+          await writeFile(join('secure-export', 'encrypted-review-export.json'), JSON.stringify({
+            version: 1,
+            algorithm: 'AES-256-GCM + RSA-OAEP-SHA256',
+            wrappedKey: wrappedKey.toString('base64'),
+            iv: iv.toString('base64'),
+            tag: cipher.getAuthTag().toString('base64'),
+            ciphertext: ciphertext.toString('base64')
+          }), { mode: 0o600 });
+          console.log('Created an encrypted review export. No plaintext report or key was uploaded.');
+          NODE
+
+      - name: Upload encrypted review export
+        uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-evaluation-review
+          path: secure-export/encrypted-review-export.json
+          if-no-files-found: error
+          retention-days: 1

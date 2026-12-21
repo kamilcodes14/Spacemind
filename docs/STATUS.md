@@ -7,7 +7,7 @@ This work completed readability, supported-stack documentation, retrieval benchm
 - Local regression execution: measured, 136 passing Node tests; syntax, PGlite database suite and test-config build pass. This measures software regression results, not scientific accuracy.
 - Benchmark: implemented-not-measured. No reviewed dataset or retrieval scores. Example BM25 execution has no gold; dense/hybrid arms skip without embeddings. [Dataset card](../benchmarks/retrieval/DATASET_CARD.md).
 - Catalogue: implemented-not-measured. One bounded, cached NASA TAP lookup, conservative name/number grammar, explicit uncertainty limits. Browser rendering and live acceptance not verified. [Verifier limits](CATALOGUE_VERIFIER.md).
-- Live 50-answer evaluation: not done; no new baseline, gold labels or before/after quality figures. [Protocol](EVALUATION_PROTOCOL.md).
+- 50-answer evaluation: complete for live-answer capture and AI-assisted grading. All 50 deployed answers were captured and graded by Claude; the headline provisional grade is 7/10 (70%). This is not independent human verification, and the quality gate remains unmet. See the [evaluation protocol](EVALUATION_PROTOCOL.md) and [detailed results in the README](../README.md#research-quality-evaluation-status).
 - Signed-in acceptance: Google login, browser Python budget/Hohmann execution, notebook round-trip, saved calculation readback, session reload and a deployed NASA catalogue fetch observed on 29 October. Scope, defects and remaining gates: [browser evidence](../validation/browser-2026-10-29/README.md). No paper ingestion. Historical results must not be upgraded by offline tests.
 
 ## Historical evidence

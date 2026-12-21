@@ -75,3 +75,34 @@ export function isComplete(report, cases) {
   const completed = completedCaseIds(report);
   return completed.size === cases.length && cases.every(item => completed.has(item.id));
 }
+
+export const DEFAULT_MAX_FAILURES = 5;
+
+/** Failed runs recorded against a question (legacy error rows without a counter count as one). */
+export function failureCountOf(row) {
+  if (Number.isInteger(row?.failure_count) && row.failure_count >= 0) return row.failure_count;
+  return row && row.error ? 1 : 0;
+}
+
+/** A question that failed too many separate runs is parked so it cannot starve the rest. */
+export function isBlockedResult(row, maxFailures = DEFAULT_MAX_FAILURES) {
+  return Boolean(row) && !isSuccessfulResult(row) && failureCountOf(row) >= maxFailures;
+}
+
+export function blockedCaseIds(report, maxFailures = DEFAULT_MAX_FAILURES) {
+  return new Set(report.results.filter(row => isBlockedResult(row, maxFailures)).map(row => row.id));
+}
+
+/**
+ * Questions still to capture, least-failed first (dataset order breaks ties), excluding blocked ones.
+ * Never-attempted questions therefore always run before questions that already failed.
+ */
+export function pendingCases(report, cases, maxFailures = DEFAULT_MAX_FAILURES) {
+  const done = completedCaseIds(report);
+  const byId = new Map(report.results.map(row => [row.id, row]));
+  return cases
+    .map((item, index) => ({item, index, failures: failureCountOf(byId.get(item.id))}))
+    .filter(({item, failures}) => !done.has(item.id) && failures < maxFailures)
+    .sort((a, b) => a.failures - b.failures || a.index - b.index)
+    .map(({item}) => item);
+}

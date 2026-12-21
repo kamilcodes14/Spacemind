@@ -56,7 +56,11 @@ const defaults = {
 const labels = {
   start_date: 'Start date · UTC',
   end_date: 'End date · UTC',
-  filename: 'Uploaded CSV filename',
+  filename: 'Uploaded data filename (.csv, .json, .xlsx, .fits)',
+  unit: 'Wavelength unit',
+  line_center: 'Line centre · wavelength unit',
+  window: 'Fit half-window · wavelength unit',
+  rest_wavelength: 'Rest wavelength · 0 to skip redshift',
   burns: 'Burns · m/s, comma separated',
   margin: 'Delta-v margin · %',
   minimum: 'Minimum period · days',
@@ -280,9 +284,14 @@ async function fetchData(host, tool, trigger) {
   }
 }
 export function mountTool(host, input, { live = false, saved = true } = {}) {
-  let tool;
+  let tool, calculation;
   try {
     tool = validateTool(input);
+    calculation =
+      input && typeof input === 'object' && input.calculation &&
+      typeof input.calculation === 'object'
+        ? input.calculation
+        : null;
   } catch {
     host.append(
       el(
@@ -296,7 +305,13 @@ export function mountTool(host, input, { live = false, saved = true } = {}) {
   const card = el('section', 'science-card');
   card.append(
     el('p', 'eyebrow', 'RESEARCH TOOL'),
-    el('h3', null, titles[tool.kind]),
+    el(
+      'h3',
+      null,
+      typeof calculation?.title === 'string'
+        ? calculation.title
+        : titles[tool.kind] || 'Scientific calculation',
+    ),
   );
   host.append(card);
   const disposers = [];
@@ -310,6 +325,14 @@ export function mountTool(host, input, { live = false, saved = true } = {}) {
         'Python output and uploaded files are temporary; download results you want to keep.',
     ),
   );
+  if (calculation) {
+    const details = el('details'),
+      summary = el('summary', null, 'Calculation inputs and results'),
+      output = document.createElement('pre');
+    output.textContent = JSON.stringify(calculation, null, 2);
+    details.append(summary, output);
+    card.append(details);
+  }
   if (tool.kind === 'hohmann') {
     card.append(
       el(
@@ -374,7 +397,7 @@ export function mountTool(host, input, { live = false, saved = true } = {}) {
         },
       ),
     );
-  } else {
+  } else if (!calculation) {
     const result = el('div', 'science-results');
     const fetchButton = button(
       'Fetch data',
@@ -492,11 +515,13 @@ function openLab(initialKind) {
     for (const [key, value] of Object.entries(values)) {
       const label = el('label', null, labels[key] || key);
       let input;
-      if (key === 'body' || key === 'system') {
+      if (key === 'body' || key === 'system' || key === 'unit') {
         input = el('select');
         (key === 'body'
           ? ['Earth', 'Moon', 'Mars', 'Sun']
-          : ['Earth–Moon', 'Sun–Earth']
+          : key === 'unit'
+            ? ['Angstrom', 'nm', 'micron']
+            : ['Earth–Moon', 'Sun–Earth']
         ).forEach((v) => {
           const o = el('option', null, v);
           o.value = v;

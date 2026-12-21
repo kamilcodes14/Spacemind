@@ -1,0 +1,671 @@
+// Real-browser integration scenarios using the pinned Pyodide/WASM distribution (never a Python mock).
+// Usage: build the app, then set MISSION_LAB_PYODIDE_DIR to the extracted Pyodide 314.0.7 full/ directory.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import puppeteer from 'puppeteer-core';
+import { startServers } from './server.mjs';
+import { recipe } from '../../frontend/science/recipes.js';
+import { advancedDefaults } from '../../frontend/science/advanced-recipes.js';
+import { research } from '../../supabase/functions/_shared/research.js';
+
+const root = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../..',
+);
+const dist = path.join(root, 'dist');
+const only = process.env.ONLY?.toLowerCase();
+const chatOnly = only?.includes('ai chat executes');
+const pyodideDir =
+  process.env.MISSION_LAB_PYODIDE_DIR ||
+  path.join(root, 'node_modules/pyodide');
+if (
+  !chatOnly &&
+  (!process.env.MISSION_LAB_PYODIDE_DIR ||
+    !fs.existsSync(path.join(pyodideDir, 'pyodide.js')))
+)
+  throw Error(
+    'Set MISSION_LAB_PYODIDE_DIR to the extracted Pyodide 314.0.7 full/pyodide directory.',
+  );
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mission-lab-browser-'));
+const fixtures = path.join(tmp, 'fixtures');
+const downloads = path.join(tmp, 'downloads');
+fs.mkdirSync(downloads);
+if (!chatOnly)
+  execFileSync(
+    process.env.PYTHON || 'python3',
+    [path.join(root, 'tests/browser/make-fixtures.py'), fixtures],
+    { stdio: 'inherit' },
+  );
+execFileSync(
+  'openssl',
+  [
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-days',
+    '2',
+    '-subj',
+    '/CN=cdn.jsdelivr.net',
+    '-addext',
+    'subjectAltName=DNS:cdn.jsdelivr.net',
+    '-keyout',
+    path.join(tmp, 'k.pem'),
+    '-out',
+    path.join(tmp, 'c.pem'),
+  ],
+  { stdio: 'ignore' },
+);
+fs.writeFileSync(
+  path.join(dist, 'test.html'),
+  '<!doctype html><meta charset=utf-8><link rel=stylesheet href=/assets/science.css><body><main id=host></main><script src=/assets/science.js></script>',
+);
+const { app, cdn, appPort, cdnPort } = await startServers({
+  dist,
+  cert: path.join(tmp, 'c.pem'),
+  key: path.join(tmp, 'k.pem'),
+  pyodideDir,
+});
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME || '/usr/bin/google-chrome',
+  headless: true,
+  ignoreDefaultArgs: ['--disable-gpu'],
+  args: [
+    '--no-sandbox',
+    '--ignore-certificate-errors',
+    '--enable-webgl',
+    '--enable-unsafe-swiftshader',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    `--host-resolver-rules=MAP cdn.jsdelivr.net 127.0.0.1:${cdnPort}`,
+  ],
+});
+const results = [];
+const problems = [];
+async function scenario(name, fn) {
+  if (only && !name.toLowerCase().includes(only)) return;
+  const t0 = Date.now();
+  console.log('RUN ', name);
+  try {
+    await Promise.race([
+      fn(),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('scenario timeout')), 200000),
+      ),
+    ]);
+    results.push(['PASS', name, Date.now() - t0]);
+  } catch (e) {
+    results.push(['FAIL', name, Date.now() - t0, e.message]);
+  }
+}
+async function fresh() {
+  const page = await browser.newPage();
+  page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
+  page.on('console', (m) => {
+    if (['error', 'warning'].includes(m.type()))
+      problems.push(m.type() + ': ' + m.text());
+  });
+  const cdp = await page.createCDPSession();
+  await cdp.send('Browser.setDownloadBehavior', {
+    behavior: 'allow',
+    downloadPath: downloads,
+  });
+  await page.goto(`http://127.0.0.1:${appPort}/`);
+  return page;
+}
+const text = (page, selector) =>
+  page.$eval(selector, (element) => element.textContent);
+async function openTool(page, kind, fields = {}) {
+  await page.evaluate((name) => window.SpaceMindScience.open(name), kind);
+  await page.waitForSelector('dialog[open] select[aria-label="Research tool"]');
+  await page.select('dialog[open] select[aria-label="Research tool"]', kind);
+  for (const [label, value] of Object.entries(fields)) {
+    const found = await page.evaluate(
+      (field, nextValue) => {
+        const labelElement = [
+          ...document.querySelectorAll('dialog[open] .science-fields label'),
+        ].find((element) => element.firstChild.textContent.startsWith(field));
+        if (!labelElement) return false;
+        const input = labelElement.querySelector('input,select');
+        input.value = nextValue;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      },
+      label,
+      String(value),
+    );
+    assert(found, 'no field ' + label);
+  }
+  await page.click('dialog[open] .science-open-tool');
+  await page.waitForSelector('dialog[open] .python-card');
+}
+const status = (page) =>
+  text(page, 'dialog[open] .python-card .science-status');
+const output = (page) => text(page, 'dialog[open] .python-card .python-output');
+async function upload(page, file) {
+  const input = await page.$(
+    'dialog[open] .python-card input[type=file][aria-label="Upload science data or SPICE kernels"]',
+  );
+  await input.uploadFile(path.join(fixtures, file));
+}
+async function waitStatus(page, re, ms = 120000) {
+  try {
+    await page.waitForFunction(
+      (source, flags) =>
+        new RegExp(source, flags).test(
+          document.querySelector('dialog[open] .python-card .science-status')
+            ?.textContent || '',
+        ),
+      { timeout: ms },
+      re.source,
+      re.flags,
+    );
+  } catch (e) {
+    throw Error(
+      `${e.message}; status was "${await status(page)}"; output was "${(await output(page)).slice(-300)}"`,
+    );
+  }
+  return status(page);
+}
+async function run(page, code, timeout = 120000) {
+  await page.$eval(
+    'dialog[open] .python-card .python-code',
+    (textarea, value) => {
+      textarea.value = value;
+    },
+    code,
+  );
+  const previous = await status(page);
+  await page.evaluate(() =>
+    [...document.querySelectorAll('dialog[open] .python-card button')]
+      .find((button) => button.textContent === 'Run Python')
+      .click(),
+  );
+  await page.waitForFunction(
+    (oldStatus) =>
+      document.querySelector('dialog[open] .python-card .science-status')
+        ?.textContent !== oldStatus,
+    { timeout: 10000 },
+    previous,
+  );
+  return waitStatus(
+    page,
+    /^(Executed in|.*Error|.*error|.*limit|Execution stopped)/s,
+    timeout,
+  );
+}
+async function runUploaded(page, file, code) {
+  await page.$eval(
+    'dialog[open] .python-card .python-code',
+    (textarea, value) => {
+      textarea.value = value;
+    },
+    code,
+  );
+  await upload(page, file);
+  await waitStatus(page, /Uploaded/);
+  return run(page, code);
+}
+const click = (page, label) =>
+  page.evaluate((text) => {
+    const button = [
+      ...document.querySelectorAll('dialog[open] .python-card button'),
+    ].find((element) => element.textContent === text);
+    if (!button) throw Error('no button ' + text);
+    button.click();
+  }, label);
+const enabled = (page, label) =>
+  page.evaluate((text) => {
+    const button = [
+      ...document.querySelectorAll('dialog[open] .python-card button'),
+    ].find((element) => element.textContent === text);
+    return button && !button.disabled;
+  }, label);
+const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
+async function download(page, label, name) {
+  fs.rmSync(path.join(downloads, name), { force: true });
+  await click(page, label);
+  for (let i = 0; i < 50 && !fs.existsSync(path.join(downloads, name)); i++)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  assert(
+    fs.existsSync(path.join(downloads, name)),
+    name + ' was not downloaded',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  return fs.readFileSync(path.join(downloads, name));
+}
+
+await scenario(
+  'AI chat executes and displays a deterministic orbital calculation',
+  async () => {
+    const result = await research(
+      {
+        question: 'What is the orbital period at 400 km altitude around Earth?',
+        chatId: '33333333-3333-4333-8333-333333333333',
+        depth: 'technical',
+        useWeb: true,
+      },
+      [],
+      {
+        env: { GROQ_API_KEY: 'test' },
+        lookupPapers: () => assert.fail('calculation must not query papers'),
+        fetcher: async () =>
+          Response.json({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    mode: 'science',
+                    answer: 'The result is 10 seconds.',
+                    tool: {
+                      kind: 'orbital_period',
+                      params: { body: 'Earth', altitude: 400 },
+                    },
+                  }),
+                },
+              },
+            ],
+          }),
+      },
+    );
+    const page = await fresh();
+    await page.evaluate((envelope) => {
+      const host = document.getElementById('host'),
+        answer = document.createElement('div');
+      answer.className = 'answer';
+      answer.textContent = envelope.answer;
+      host.append(answer);
+      const citation = envelope.citations.find(
+        (item) => item.origin === 'spacemind-tool-v1',
+      );
+      window.SpaceMindScience.mountTool(host, JSON.parse(citation.snippet));
+    }, result);
+    assert.match(await text(page, '#host .answer'), /92\.56040452 min/);
+    assert.doesNotMatch(await text(page, '#host .answer'), /10 seconds/);
+    assert.match(
+      await text(page, '#host .science-card'),
+      /Calculation inputs and results/,
+    );
+    const cardText = await text(page, '#host .science-card');
+    assert.match(cardText, /T = 2π√\(r³\/μ\)/);
+    assert.match(cardText, /Newtonian two-body model/);
+    const calculation = JSON.parse(await text(page, '#host .science-card pre'));
+    assert.equal(calculation.outputs.period_minutes, 92.56040452087046);
+    assert.equal(await page.$('#host .python-card'), null);
+    assert.equal(await page.$('#host canvas'), null);
+    await page.close();
+  },
+);
+
+await scenario(
+  'Mission Lab exposes spectrum controls and the orbit viewer',
+  async () => {
+    const page = await fresh();
+    await page.evaluate(() => window.SpaceMindScience.open());
+    const options = await page.$$eval(
+      'dialog[open] select[aria-label="Research tool"] option',
+      (elements) => elements.map((element) => element.textContent),
+    );
+    assert(options.includes('Spectrum line analysis'));
+    assert(options.includes('Transit search (BLS)'));
+    await page.select(
+      'dialog[open] select[aria-label="Research tool"]',
+      'spectrum',
+    );
+    const labels = await page.$$eval(
+      'dialog[open] .science-fields label',
+      (elements) => elements.map((element) => element.firstChild.textContent),
+    );
+    assert(labels.some((label) => label.startsWith('Line centre')));
+    assert(labels.some((label) => label.startsWith('Wavelength unit')));
+    assert.equal(await page.$('dialog[open] .python-card'), null);
+    await page.$eval('dialog[open]', (dialog) => dialog.close());
+    await page.evaluate(() =>
+      window.SpaceMindScience.mountTool(document.getElementById('host'), {
+        kind: 'orbit',
+        params: {
+          body: 'Earth',
+          periapsis: 400,
+          apoapsis: 1200,
+          inclination: 51.6,
+        },
+      }),
+    );
+    await page.waitForSelector(
+      '#host canvas[aria-label="Interactive orbit view"]',
+    );
+    await page.close();
+  },
+);
+
+const page = await fresh();
+await openTool(page, 'python');
+await scenario(
+  'Real Pyodide/WASM loads scientific packages, creates a plot, and isolates run globals',
+  async () => {
+    const code = `import numpy as np
+import pandas as pd
+from scipy import stats
+from astropy import units as u
+import matplotlib.pyplot as plt
+from js import globalThis
+first_run_marker = "only this execution"
+print("NumPy", np.__version__)
+print("pandas", pd.__version__)
+print("SciPy mean", stats.tmean([1, 2, 3]))
+print("Astropy unit", (2 * u.km).to(u.m))
+print("document accessible:", hasattr(globalThis, "document"))
+print("localStorage accessible:", hasattr(globalThis, "localStorage"))
+plt.figure(); plt.plot([1, 2, 3], [1, 4, 9]); plt.title("Real Pyodide plot")
+result_rows = [{"mean": float(np.mean([1, 2, 3]))}]
+`;
+    assert.match(await run(page, code), /^Executed in/);
+    const out = await output(page);
+    assert.match(out, /NumPy 2\./);
+    assert.match(out, /pandas 3\./);
+    assert.match(out, /SciPy mean 2/);
+    assert.match(out, /Astropy unit 2000\.0 m/);
+    assert.match(out, /document accessible: False/);
+    assert.match(out, /localStorage accessible: False/);
+    assert.equal(
+      await page
+        .$$('dialog[open] .python-card img[alt="Python-generated plot"]')
+        .then((images) => images.length),
+      1,
+    );
+    assert.match(
+      await run(
+        page,
+        'print("fresh namespace:", "first_run_marker" not in globals())',
+      ),
+      /^Executed in/,
+    );
+    assert.match(await output(page), /fresh namespace: True/);
+  },
+);
+
+const transitFiles = ['lc.csv', 'lc.json', 'lc.xlsx', 'lc.fits'];
+for (const file of transitFiles) {
+  await scenario(
+    `Real transit analysis reads ${file} and recovers the injected 3.5-day period`,
+    async () => {
+      const params = {
+        ...advancedDefaults.transit,
+        filename: file,
+        minimum: 1,
+        maximum: 10,
+        duration: 0.1,
+      };
+      const result = await runUploaded(page, file, recipe('transit', params));
+      assert.match(result, /^Executed in/, result);
+      const out = await output(page);
+      const match = out.match(/Candidate period \(days\): ([0-9.]+)/);
+      assert(match, out);
+      assert(Math.abs(Number(match[1]) - 3.5) < 0.005, match[1]);
+      assert.equal(
+        await page
+          .$$('dialog[open] .python-card img[alt="Python-generated plot"]')
+          .then((images) => images.length),
+        2,
+      );
+    },
+  );
+}
+
+await scenario(
+  'Exports contain valid real-run CSV, notebook, checksums, plot, script, and output',
+  async () => {
+    const csv = (
+      await download(page, 'Export CSV', 'spacemind-results.csv')
+    ).toString();
+    assert.equal(csv.split('\r\n').length, 2001);
+    assert.match(csv.split('\r\n')[0], /"period_days","bls_power"/);
+    const notebook = JSON.parse(
+      await download(page, 'Export notebook', 'spacemind-notebook.ipynb'),
+    );
+    assert.equal(notebook.nbformat, 4);
+    assert(
+      notebook.metadata.spacemind.inputs.some(
+        (input) => input.name === 'lc.fits',
+      ),
+    );
+    const fitsSha = sha(fs.readFileSync(path.join(fixtures, 'lc.fits')));
+    assert.equal(
+      notebook.metadata.spacemind.inputs.find(
+        (input) => input.name === 'lc.fits',
+      ).sha256,
+      fitsSha,
+    );
+    const bundle = JSON.parse(
+      await download(
+        page,
+        'Export reproducibility bundle',
+        'spacemind-research-bundle.json',
+      ),
+    );
+    assert.equal(bundle.schema, 'spacemind.reproducibility.v1');
+    for (const [name, content] of Object.entries(bundle.files))
+      assert.equal(sha(content), bundle.checksums[name], 'checksum ' + name);
+    const png = await download(page, 'Download PNG', 'spacemind-plot-1.png');
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.match(
+      (
+        await download(page, 'Download script', 'spacemind-calculation.py')
+      ).toString(),
+      /load_table\(/,
+    );
+    assert.match(
+      (
+        await download(page, 'Download output', 'spacemind-output.txt')
+      ).toString(),
+      /Candidate period/,
+    );
+  },
+);
+
+for (const file of [
+  'spectrum.csv',
+  'spectrum.json',
+  'spectrum.xlsx',
+  'spectrum.fits',
+]) {
+  await scenario(
+    `Real spectrum analysis reads ${file} and recovers H-alpha at redshift 0.03`,
+    async () => {
+      const params = {
+        ...advancedDefaults.spectrum,
+        filename: file,
+        line_center: 6760,
+        window: 40,
+        rest_wavelength: 6562.8,
+      };
+      const result = await runUploaded(page, file, recipe('spectrum', params));
+      assert.match(result, /^Executed in/, result);
+      const out = await output(page);
+      const centre = out.match(/Centre: ([0-9.]+) \+\/- ([0-9.]+)/);
+      assert(centre, out);
+      assert(
+        Math.abs(Number(centre[1]) - 6562.8 * 1.03) < 4 * Number(centre[2]),
+      );
+      assert(Number(centre[2]) < 0.3);
+      const redshift = out.match(/Redshift z = centre\/rest - 1 = ([0-9.]+)/);
+      assert(redshift, out);
+      assert(Math.abs(Number(redshift[1]) - 0.03) < 5e-5);
+      assert.equal(
+        await page
+          .$$('dialog[open] .python-card img[alt="Python-generated plot"]')
+          .then((images) => images.length),
+        2,
+      );
+    },
+  );
+}
+
+await scenario(
+  'Data and Python errors are explicit, do not export stale results, and allow retry',
+  async () => {
+    await click(page, 'Stop / reset');
+    const lightcurve = recipe('lightcurve', { filename: 'lc.csv' });
+    await page.$eval(
+      'dialog[open] .python-code',
+      (textarea, value) => {
+        textarea.value = value;
+      },
+      lightcurve,
+    );
+    await upload(page, 'malware.exe');
+    assert.match(
+      await waitStatus(page, /Unsupported file type/),
+      /CSV, JSON, XLSX, FITS/,
+    );
+    await upload(page, 'empty.csv');
+    assert.match(await waitStatus(page, /is empty/), /empty\.csv/);
+    assert.match(await run(page, lightcurve), /Upload lc\.csv first/);
+    assert(await enabled(page, 'Run Python'));
+    const corrupt = await runUploaded(
+      page,
+      'bad/lc.xlsx',
+      recipe('lightcurve', { filename: 'lc.xlsx' }),
+    );
+    assert.match(corrupt, /Could not read lc\.xlsx as XLSX/);
+    for (const button of [
+      'Export CSV',
+      'Export notebook',
+      'Export reproducibility bundle',
+    ])
+      assert.equal(await enabled(page, button), false);
+    assert.match(
+      await runUploaded(
+        page,
+        'lc.xlsx',
+        recipe('lightcurve', { filename: 'lc.xlsx' }),
+      ),
+      /^Executed in/,
+    );
+    assert.match(
+      await run(page, 'raise ValueError("fixture Python error")'),
+      /ValueError/,
+    );
+    assert.match(await status(page), /fixture Python error/);
+    assert.equal(await enabled(page, 'Export reproducibility bundle'), false);
+  },
+);
+
+await scenario(
+  'Scientific recipes run against the same real Pyodide session',
+  async () => {
+    const examples = [
+      [
+        'hohmann',
+        { body: 'Earth', start: 400, end: 35786 },
+        [/Total delta-v: 3\.853959 km\/s/, /Transfer time: 5\.291267 hours/],
+      ],
+      [
+        'rocket',
+        { isp: 320, wet: 10000, dry: 4000 },
+        [/Ideal delta-v: 2\.875438 km\/s/],
+      ],
+      [
+        'budget',
+        { ...advancedDefaults.budget },
+        [/'required_m_s': 2585\.0/, /Feasible under these assumptions: True/],
+      ],
+      [
+        'decay',
+        { ...advancedDefaults.decay },
+        [/Final model altitude \(km\): 394\.29/],
+      ],
+      [
+        'orbit',
+        { body: 'Earth', periapsis: 400, apoapsis: 1200, inclination: 51.6 },
+        [/Period: 100\.8736 minutes/, /Check passed/],
+      ],
+    ];
+    for (const [kind, params, expected] of examples) {
+      assert.match(await run(page, recipe(kind, params)), /^Executed in/, kind);
+      for (const pattern of expected)
+        assert.match(await output(page), pattern, kind);
+    }
+    const gaia = await runUploaded(
+      page,
+      'gaia.csv',
+      recipe('hrdiagram', { filename: 'gaia.csv' }),
+    );
+    assert.match(gaia, /^Executed in/);
+    assert.match(await output(page), /Input stars: 60 accepted: 59/);
+    assert.equal(
+      await page
+        .$$('dialog[open] .python-card img[alt="Python-generated plot"]')
+        .then((images) => images.length),
+      1,
+    );
+  },
+);
+
+await scenario(
+  'The 1 GiB WASM memory cap reports failure and reset frees the runtime',
+  async () => {
+    const result = await run(
+      page,
+      'print("attempting bounded allocation")\nlarge = bytearray(1536 * 1024 * 1024)',
+    );
+    assert.match(result, /1 GiB Python memory limit/);
+    assert(await enabled(page, 'Run Python'));
+    await click(page, 'Stop / reset');
+    assert.match(await status(page), /Runtime reset/);
+    assert.match(await run(page, 'print(21 * 2)'), /^Executed in/);
+    assert.match((await output(page)).trim(), /(?:^|\n)42$/);
+  },
+);
+
+await scenario(
+  'The real worker timeout terminates a long run and the runtime recovers',
+  async () => {
+    assert.match(await run(page, 'print("warm runtime")'), /^Executed in/);
+    await run(page, 'import time\ntime.sleep(150)', 140000);
+    assert.match(
+      await waitStatus(page, /Execution stopped after 120 seconds/, 140000),
+      /120 seconds/,
+    );
+    assert(await enabled(page, 'Run Python'));
+    assert.match(
+      await run(page, 'print("recovered after timeout")'),
+      /^Executed in/,
+    );
+    assert.match((await output(page)).trim(), /recovered after timeout$/);
+  },
+);
+
+await page.close();
+await browser.close();
+await Promise.all([
+  new Promise((resolve) => app.close(resolve)),
+  new Promise((resolve) => cdn.close(resolve)),
+]);
+fs.rmSync(path.join(dist, 'test.html'), { force: true });
+fs.rmSync(tmp, { recursive: true, force: true });
+
+let failed = 0;
+for (const [result, name, ms, message] of results) {
+  console.log(
+    `${result}  ${name}  (${(ms / 1000).toFixed(1)}s)${message ? '\n      ' + message : ''}`,
+  );
+  if (result === 'FAIL') failed++;
+}
+const unexpected = problems.filter(
+  (problem) =>
+    !/favicon|Failed to load resource: the server responded with a status of 404/.test(
+      problem,
+    ),
+);
+console.log(
+  `\n${results.length - failed}/${results.length} scenarios passed; console/CSP problems: ${unexpected.length}`,
+);
+unexpected.slice(0, 20).forEach((problem) => console.log('  ' + problem));
+process.exit(failed || unexpected.length ? 1 : 0);

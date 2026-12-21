@@ -1,5 +1,6 @@
 import { researchBundle } from './reproducibility.js';
 import { csv, notebook, downloadArtifact } from './notebook.js';
+const UPLOAD_NAME = /\.(bsp|tls|tpc|tf|bc|tsc|csv|json|xlsx|fits?|txt)$/i;
 export function mountPython(host, code, { auto = false, context = {} } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'python-card';
@@ -23,7 +24,8 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
   const upload = document.createElement('input');
   upload.type = 'file';
   upload.setAttribute('aria-label', 'Upload science data or SPICE kernels');
-  upload.accept = '.bsp,.tls,.tpc,.tf,.bc,.tsc,.csv,.json,.fits,.fit,.txt';
+  upload.accept =
+    '.bsp,.tls,.tpc,.tf,.bc,.tsc,.csv,.json,.xlsx,.fits,.fit,.txt';
   const packages = document.createElement('select');
   packages.setAttribute('aria-label', 'Optional scientific package');
   packages.innerHTML =
@@ -31,7 +33,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
   const note = document.createElement('p');
   note.className = 'science-note';
   note.textContent =
-    'Runs on this device. Review edited or AI-written code before running. Uploads stay in this temporary session (64 MB/file). Stop resets Python and clears files. Poliastro is not available in this runtime.';
+    'Runs on this device. Review edited or AI-written code before running. Uploads stay in this temporary session (64 MB/file, 128 MB total). Python memory is capped at 1 GiB. Stop resets Python and clears files. Poliastro is not available in this runtime.';
   const status = document.createElement('p');
   status.className = 'science-status';
   status.setAttribute('role', 'status');
@@ -329,6 +331,18 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
       return;
     }
     const file = files[0];
+    upload.value = ''; // allow choosing the same file again after a reset or a failed run
+    if (!UPLOAD_NAME.test(file.name)) {
+      status.textContent =
+        'Unsupported file type. Use CSV, JSON, XLSX, FITS, TXT or a SPICE kernel (.bsp .tls .tpc .tf .bc .tsc).';
+      status.classList.add('error');
+      return;
+    }
+    if (file.size === 0) {
+      status.textContent = file.name + ' is empty.';
+      status.classList.add('error');
+      return;
+    }
     if (
       file.size > 64 * 1024 * 1024 ||
       !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,120}$/.test(file.name)
@@ -337,6 +351,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
         'Use a simple filename and a file smaller than 64 MB.';
       return;
     }
+    status.classList.remove('error');
     send({ type: 'upload', name: file.name, bytes: await file.arrayBuffer() });
   };
   packages.onchange = () => {
