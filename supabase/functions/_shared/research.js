@@ -281,7 +281,20 @@ const ASTRONOMY_TERMS = /\b(?:sun|solar system|moon|earth|mercury|venus|mars|jup
 // Questions that ask for a calculation or an explicit NASA data fetch must still reach the
 // conversation router so it can choose a replayable science tool instead of paper retrieval.
 const COMPUTATION_REQUEST =
-  /\b(?:calculate|compute|hohmann|delta-?v)\b|\d(?:\.\d+)?\s*(?:km\^?3?\/s\^?2?|km\/s|m\/s|km|au|kg|minutes?|hours?)\b/i;
+  /\b(?:calculate|compute|convert|conversion|hohmann|delta-?v|orbital periods?|orbital (?:velocit(?:y|ies)|speeds?)|escape (?:velocit(?:y|ies)|speeds?))\b|\d(?:\.\d+)?\s*(?:km\^?3?\/s\^?2?|km\/s|m\/s|km|au|kg|minutes?|hours?)\b/i;
+const DETERMINISTIC_CALCULATION_REQUEST =
+  /\b(?:orbital periods?|orbital (?:velocity|velocities|speeds?)|escape (?:velocity|velocities|speeds?)|hohmann|delta-?v|unit conversion)\b/i;
+const EXPLICIT_ORBIT_CALCULATION =
+  /\b(?:calculate|compute)\b.{0,100}\b(?:orbit|orbital|escape|hohmann|delta-?v)\b/i;
+const SCIENTIFIC_UNIT_CONVERSION =
+  /\bconvert\b.{0,120}\b(?:m|km|au|r_(?:earth|moon|mars|sun)|m\/s|km\/s|s|min|h|day|yr|rad|deg|kg|g|t)\b/i;
+export function isDeterministicCalculationRequest(question) {
+  return (
+    DETERMINISTIC_CALCULATION_REQUEST.test(question) ||
+    EXPLICIT_ORBIT_CALCULATION.test(question) ||
+    SCIENTIFIC_UNIT_CONVERSION.test(question)
+  );
+}
 export function isDirectAstronomyQuestion(question) {
   if (explicitAsteroidRequest(question) || COMPUTATION_REQUEST.test(question)) return false;
   return ASTRONOMY_TERMS.test(question) ||
@@ -327,10 +340,11 @@ async function routeConversation(question, history, env, fetcher) {
     if (route.mode === 'science') {
       try {
         return { science: toolResult(route) };
-      } catch {
+      } catch (error) {
         return {
           answer:
-            'I need valid inputs to run that tool. Please specify the central body, quantities with units, and the epoch if applicable, or open Mission lab to enter them.',
+            `I need valid inputs to run that calculation: ${error.message} Please specify the missing values and units, or open Mission lab to enter them.`,
+          calculationError: true,
         };
       }
     }
@@ -435,7 +449,14 @@ export async function research(input, history, deps) {
     return result;
   }
   let query = input.question.slice(0, 600);
-  if (!scoped && input.useWeb === null && isDirectAstronomyQuestion(input.question)) {
+  if (!scoped && isDeterministicCalculationRequest(input.question)) {
+    const route = await routeConversation(input.question, history, env, fetcher);
+    if (route.science) return route.science;
+    if (route.calculationError) return chatResult(route.answer);
+    return chatResult(
+      'I need validated inputs before calculating. For period, orbital speed, or escape speed, provide a supported body and an altitude or centre-to-body radius in km. For a Hohmann transfer, provide the body and both circular-orbit altitudes; for a conversion, provide the value and exact source and target units.',
+    );
+  } else if (!scoped && input.useWeb === null && isDirectAstronomyQuestion(input.question)) {
     // Basic astronomy questions must enter evidence retrieval, not casual chat routing.
     query = input.question.slice(0, 600);
   } else if (!scoped && input.useWeb === null) {

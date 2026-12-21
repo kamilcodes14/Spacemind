@@ -11,14 +11,23 @@ import puppeteer from 'puppeteer-core';
 import { startServers } from './server.mjs';
 import { recipe } from '../../frontend/science/recipes.js';
 import { advancedDefaults } from '../../frontend/science/advanced-recipes.js';
+import { research } from '../../supabase/functions/_shared/research.js';
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
 );
 const dist = path.join(root, 'dist');
-const pyodideDir = process.env.MISSION_LAB_PYODIDE_DIR;
-if (!pyodideDir || !fs.existsSync(path.join(pyodideDir, 'pyodide.js')))
+const only = process.env.ONLY?.toLowerCase();
+const chatOnly = only?.includes('ai chat executes');
+const pyodideDir =
+  process.env.MISSION_LAB_PYODIDE_DIR ||
+  path.join(root, 'node_modules/pyodide');
+if (
+  !chatOnly &&
+  (!process.env.MISSION_LAB_PYODIDE_DIR ||
+    !fs.existsSync(path.join(pyodideDir, 'pyodide.js')))
+)
   throw Error(
     'Set MISSION_LAB_PYODIDE_DIR to the extracted Pyodide 314.0.7 full/pyodide directory.',
   );
@@ -26,11 +35,12 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mission-lab-browser-'));
 const fixtures = path.join(tmp, 'fixtures');
 const downloads = path.join(tmp, 'downloads');
 fs.mkdirSync(downloads);
-execFileSync(
-  process.env.PYTHON || 'python3',
-  [path.join(root, 'tests/browser/make-fixtures.py'), fixtures],
-  { stdio: 'inherit' },
-);
+if (!chatOnly)
+  execFileSync(
+    process.env.PYTHON || 'python3',
+    [path.join(root, 'tests/browser/make-fixtures.py'), fixtures],
+    { stdio: 'inherit' },
+  );
 execFileSync(
   'openssl',
   [
@@ -78,7 +88,6 @@ const browser = await puppeteer.launch({
 });
 const results = [];
 const problems = [];
-const only = process.env.ONLY?.toLowerCase();
 async function scenario(name, fn) {
   if (only && !name.toLowerCase().includes(only)) return;
   const t0 = Date.now();
@@ -231,6 +240,68 @@ async function download(page, label, name) {
   await new Promise((resolve) => setTimeout(resolve, 200));
   return fs.readFileSync(path.join(downloads, name));
 }
+
+await scenario(
+  'AI chat executes and displays a deterministic orbital calculation',
+  async () => {
+    const result = await research(
+      {
+        question: 'What is the orbital period at 400 km altitude around Earth?',
+        chatId: '33333333-3333-4333-8333-333333333333',
+        depth: 'technical',
+        useWeb: true,
+      },
+      [],
+      {
+        env: { GROQ_API_KEY: 'test' },
+        lookupPapers: () => assert.fail('calculation must not query papers'),
+        fetcher: async () =>
+          Response.json({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    mode: 'science',
+                    answer: 'The result is 10 seconds.',
+                    tool: {
+                      kind: 'orbital_period',
+                      params: { body: 'Earth', altitude: 400 },
+                    },
+                  }),
+                },
+              },
+            ],
+          }),
+      },
+    );
+    const page = await fresh();
+    await page.evaluate((envelope) => {
+      const host = document.getElementById('host'),
+        answer = document.createElement('div');
+      answer.className = 'answer';
+      answer.textContent = envelope.answer;
+      host.append(answer);
+      const citation = envelope.citations.find(
+        (item) => item.origin === 'spacemind-tool-v1',
+      );
+      window.SpaceMindScience.mountTool(host, JSON.parse(citation.snippet));
+    }, result);
+    assert.match(await text(page, '#host .answer'), /92\.56040452 min/);
+    assert.doesNotMatch(await text(page, '#host .answer'), /10 seconds/);
+    assert.match(
+      await text(page, '#host .science-card'),
+      /Calculation inputs and results/,
+    );
+    const cardText = await text(page, '#host .science-card');
+    assert.match(cardText, /T = 2π√\(r³\/μ\)/);
+    assert.match(cardText, /Newtonian two-body model/);
+    const calculation = JSON.parse(await text(page, '#host .science-card pre'));
+    assert.equal(calculation.outputs.period_minutes, 92.56040452087046);
+    assert.equal(await page.$('#host .python-card'), null);
+    assert.equal(await page.$('#host canvas'), null);
+    await page.close();
+  },
+);
 
 await scenario(
   'Mission Lab exposes spectrum controls and the orbit viewer',

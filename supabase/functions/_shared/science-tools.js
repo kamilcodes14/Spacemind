@@ -1,3 +1,12 @@
+import {
+  BODIES,
+  circularPeriodFromAltitude,
+  circularVelocityFromAltitude,
+  convertScientificUnits,
+  elements,
+  escapeVelocityFromAltitude,
+  hohmann,
+} from './orbital-calculations.js';
 // This schema is shared with the browser. Tool data is never executable JavaScript.
 const number = (p, k, min, max) => {
   const v = p[k];
@@ -33,6 +42,28 @@ export function validateTool(value) {
       params.start = number(p, 'start', 1, 1e10);
       params.end = number(p, 'end', 1, 1e10);
     }
+  } else if (['orbital_period', 'orbital_velocity', 'escape_velocity'].includes(kind)) {
+    if (!['Earth', 'Moon', 'Mars', 'Sun'].includes(p.body))
+      throw Error('Unknown central body.');
+    params.body = p.body;
+    const hasAltitude = p.altitude !== undefined, hasRadius = p.radius !== undefined;
+    if (hasAltitude === hasRadius) throw Error('Provide either altitude or radius, but not both.');
+    if (hasAltitude)
+      params.altitude = number(p, 'altitude', kind === 'escape_velocity' ? 0 : 1, 1e10);
+    else {
+      const bodyRadius = BODIES[p.body].radius;
+      params.radius = number(
+        p,
+        'radius',
+        bodyRadius + (kind === 'escape_velocity' ? 0 : 1),
+        bodyRadius + 1e10,
+      );
+    }
+  } else if (kind === 'unit_conversion') {
+    params.value = number(p, 'value', -1e15, 1e15);
+    params.from = string(p, 'from', 16);
+    params.to = string(p, 'to', 16);
+    convertScientificUnits(0, params.from, params.to);
   } else if (kind === 'rocket') {
     params = {
       isp: number(p, 'isp', 1, 100000),
@@ -145,8 +176,12 @@ export function validateTool(value) {
   } else throw Error('Unsupported science tool.');
   return { kind, params };
 }
-export const scienceInstructions = `For requests to calculate, simulate, visualize, query ephemerides, browse mission data or inspect space weather/launch schedules, use mode="science" and tool={kind,params} with exactly one supported schema below. Include answer: a short introduction that STATES assumptions and units; never claim a calculation ran or invent its output. Missing inputs: use mode="chat" and ask one specific clarification. Never substitute an orbit illustration for a requested numerical calculation.
+export const scienceInstructions = `For requests to calculate, simulate, visualize, query ephemerides, browse mission data or inspect space weather/launch schedules, use mode="science" and tool={kind,params} with exactly one supported schema below. For orbital_period, orbital_velocity, escape_velocity, orbit, hohmann and unit_conversion, the backend computes the result deterministically; do not calculate or invent numeric results in answer. Include answer: a short introduction that STATES assumptions and units; never claim a calculation ran or invent its output. Missing inputs: use mode="chat" and ask one specific clarification. Never substitute an orbit illustration for a requested numerical calculation.
 Supported tools:
+orbital_period: {body:"Earth"|"Moon"|"Mars"|"Sun",altitude:number OR radius:number}. Supply exactly one: altitude in km above the spherical body's surface, or radius in km from its centre. Circular orbit; use orbit for an ellipse.
+orbital_velocity: {body:"Earth"|"Moon"|"Mars"|"Sun",altitude:number OR radius:number}. Supply exactly one: altitude above surface or radius from centre, in km. Circular-orbit speed; for an elliptical orbit use orbit instead.
+escape_velocity: {body:"Earth"|"Moon"|"Mars"|"Sun",altitude:number OR radius:number}. Supply exactly one: altitude above surface (0 means surface) or radius from centre, in km.
+unit_conversion: {value:number,from:string,to:string}. Convert only between same-dimension units: m, km, AU, R_Earth, R_Moon, R_Mars, R_Sun; m/s, km/s; s, min, h, day, yr; rad, deg; kg, g, t. Use these exact symbols and do not infer missing values.
 budget: {burns:"comma separated m/s values",margin:number,isp:number,wet:number,dry:number}. Margin percent; Isp seconds; masses kg.
 lightcurve: {filename:"uploaded.csv"}. Uploaded CSV, JSON, XLSX or FITS table with time in days and flux.
 transit: {filename:"uploaded.csv",minimum:number,maximum:number,duration:number}. Same file formats. Trial periods and duration in days.
@@ -175,18 +210,176 @@ export function explicitAsteroidRequest(question) {
   if (dates.length < 1 || dates.length > 2) return null;
   return { kind: 'asteroids', params: { start_date: dates[0], end_date: dates[1] || dates[0] } };
 }
+
+const formatNumber = (value) => Number(value.toPrecision(10)).toString();
+const altitudeFromTool = (p) =>
+  p.altitude ?? (p.radius - BODIES[p.body].radius);
+const locationInput = (p) =>
+  p.altitude === undefined
+    ? { radius_km: p.radius }
+    : { altitude_km: p.altitude };
+const radiusStatement = (p, radiusKm) =>
+  p.altitude === undefined
+    ? `r = ${formatNumber(radiusKm)} km from the body's centre`
+    : `r = R + h = ${formatNumber(radiusKm)} km`;
+function calculateDeterministicTool(tool) {
+  const { kind, params: p } = tool;
+  if (kind === 'orbital_period') {
+    const result = circularPeriodFromAltitude(altitudeFromTool(p), p.body);
+    return {
+      title: 'Circular orbital period',
+      formula: 'T = 2π√(r³/μ), with r from the body centre',
+      inputs: {
+        body: p.body,
+        ...locationInput(p),
+        radius_km: result.radiusKm,
+        mu_km3_s2: result.mu,
+      },
+      outputs: {
+        period_seconds: result.periodSeconds,
+        period_minutes: result.periodMinutes,
+        period_hours: result.periodSeconds / 3600,
+      },
+      assumptions: [
+        `Circular orbit about a spherical ${p.body}.`,
+        'Newtonian two-body model; no oblateness, atmosphere, third bodies, or relativistic effects.',
+      ],
+      answer: `Using T = 2π√(r³/μ) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², the circular-orbit period is ${formatNumber(result.periodSeconds)} s (${formatNumber(result.periodMinutes)} min; ${formatNumber(result.periodSeconds / 3600)} h). Assumptions: spherical ${p.body} and an ideal Newtonian two-body orbit; perturbations and atmospheric effects are ignored.`,
+    };
+  }
+  if (kind === 'orbital_velocity') {
+    const result = circularVelocityFromAltitude(altitudeFromTool(p), p.body);
+    return {
+      title: 'Circular orbital velocity',
+      formula: 'v = √(μ/r), with r from the body centre',
+      inputs: {
+        body: p.body,
+        ...locationInput(p),
+        radius_km: result.radiusKm,
+        mu_km3_s2: result.mu,
+      },
+      outputs: {
+        velocity_km_s: result.speedKmS,
+        velocity_m_s: result.speedKmS * 1000,
+      },
+      assumptions: [
+        `Circular orbit about a spherical ${p.body}.`,
+        'Newtonian two-body model; no perturbations or atmospheric drag.',
+      ],
+      answer: `Using v = √(μ/r) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², the circular orbital speed is ${formatNumber(result.speedKmS)} km/s (${formatNumber(result.speedKmS * 1000)} m/s). Assumptions: spherical ${p.body}, circular orbit, and an ideal Newtonian two-body model without perturbations or atmospheric drag.`,
+    };
+  }
+  if (kind === 'escape_velocity') {
+    const result = escapeVelocityFromAltitude(altitudeFromTool(p), p.body);
+    return {
+      title: 'Escape velocity',
+      formula: 'v_escape = √(2μ/r), with r from the body centre',
+      inputs: {
+        body: p.body,
+        ...locationInput(p),
+        radius_km: result.radiusKm,
+        mu_km3_s2: result.mu,
+      },
+      outputs: {
+        escape_velocity_km_s: result.speedKmS,
+        escape_velocity_m_s: result.speedKmS * 1000,
+      },
+      assumptions: [
+        `Escape from a spherical ${p.body} to infinity with zero residual speed.`,
+        'Newtonian point-mass model; no atmosphere, rotation, or propulsion losses.',
+      ],
+      answer: `Using v_escape = √(2μ/r) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², the escape speed is ${formatNumber(result.speedKmS)} km/s (${formatNumber(result.speedKmS * 1000)} m/s). Assumptions: spherical ${p.body}, escape to infinity with zero residual speed, and no atmosphere, rotation, or propulsion losses.`,
+    };
+  }
+  if (kind === 'unit_conversion') {
+    const value = convertScientificUnits(p.value, p.from, p.to);
+    return {
+      title: 'Scientific unit conversion',
+      formula: 'value_to = value_from × scale_from / scale_to',
+      inputs: { value: p.value, from: p.from, to: p.to },
+      outputs: { value, unit: p.to },
+      assumptions: [
+        'Units use the explicitly supported exact scales listed in the documentation.',
+      ],
+      answer: `${formatNumber(p.value)} ${p.from} = ${formatNumber(value)} ${p.to}. This is a direct conversion between compatible units.`,
+    };
+  }
+  if (kind === 'hohmann') {
+    const body = BODIES[p.body],
+      r1 = body.radius + p.start,
+      r2 = body.radius + p.end,
+      a = (r1 + r2) / 2,
+      result = hohmann(body.mu, r1, r2);
+    return {
+      title: 'Hohmann transfer',
+      formula:
+        'a_t = (r₁+r₂)/2; Δv₁ = v_t(r₁)-v_c(r₁); Δv₂ = v_c(r₂)-v_t(r₂); t = π√(a_t³/μ)',
+      inputs: {
+        body: p.body,
+        initial_altitude_km: p.start,
+        final_altitude_km: p.end,
+        initial_radius_km: r1,
+        final_radius_km: r2,
+        mu_km3_s2: body.mu,
+      },
+      outputs: {
+        first_burn_km_s: result.dv1,
+        second_burn_km_s: result.dv2,
+        total_delta_v_km_s: result.total,
+        transfer_time_seconds: result.seconds,
+        transfer_time_hours: result.seconds / 3600,
+      },
+      assumptions: [
+        'Circular, coplanar endpoint orbits and instantaneous tangential burns.',
+        `Two-body central field of ${p.body}; excludes perturbations, drag, finite burns, and launch-window phasing.`,
+        'For interplanetary transfers, this ideal heliocentric result excludes planetary escape and capture.',
+      ],
+      answer: `For the ideal coplanar Hohmann transfer about ${p.body}, r₁ = R + h₁ = ${formatNumber(r1)} km, r₂ = R + h₂ = ${formatNumber(r2)} km, and a_t = (r₁+r₂)/2 = ${formatNumber(a)} km. With v_c = √(μ/r), v_t = √(μ(2/r−1/a_t)), and t = π√(a_t³/μ), the signed burns are Δv₁ = ${formatNumber(result.dv1)} km/s and Δv₂ = ${formatNumber(result.dv2)} km/s; total |Δv| = ${formatNumber(result.total)} km/s and transfer time = ${formatNumber(result.seconds / 3600)} h. Assumptions: circular coplanar orbits, impulsive tangential burns, and a two-body central field; no perturbations or planetary escape/capture are included.`,
+    };
+  }
+  if (kind === 'orbit') {
+    const result = elements(p);
+    return {
+      title: 'Elliptical orbit calculation',
+      formula: 'a = (r_p+r_a)/2; T = 2π√(a³/μ); v = √(μ(2/r−1/a))',
+      inputs: {
+        body: p.body,
+        periapsis_altitude_km: p.periapsis,
+        apoapsis_altitude_km: p.apoapsis,
+        inclination_deg: p.inclination,
+      },
+      outputs: {
+        semi_major_axis_km: result.a,
+        eccentricity: result.e,
+        period_seconds: result.period,
+        period_minutes: result.period / 60,
+        periapsis_velocity_km_s: result.vp,
+        apoapsis_velocity_km_s: result.va,
+        approximate_raan_rate_rad_s: result.raanRate,
+      },
+      assumptions: [
+        `Two-body elliptical orbit about a spherical ${p.body}.`,
+        'The node rate is a first-order secular J2 approximation; other perturbations are omitted.',
+      ],
+      answer: `For the ${p.body}-centred ellipse, a = (r_p+r_a)/2 = ${formatNumber(result.a)} km and e = ${formatNumber(result.e)}. Kepler's law T = 2π√(a³/μ) gives ${formatNumber(result.period / 60)} min; vis-viva gives periapsis and apoapsis speeds ${formatNumber(result.vp)} km/s and ${formatNumber(result.va)} km/s. Assumptions: spherical two-body model; the reported node rate is only a first-order J2 approximation.`,
+    };
+  }
+  return null;
+}
+
 export function toolResult(route) {
   const tool = validateTool(route.tool);
+  const calculation = calculateDeterministicTool(tool);
+  const answer = typeof route.answer === 'string'
+    ? route.answer.slice(0, 2000)
+    : 'Open the research tool below.';
   return {
-    answer:
-      typeof route.answer === 'string'
-        ? route.answer.slice(0, 2000)
-        : 'Open the research tool below.',
+    answer: calculation?.answer ?? answer,
     citations: [
       {
         origin: TOOL_ORIGIN,
         source_file: 'Research tool',
-        snippet: JSON.stringify(tool),
+        snippet: JSON.stringify(calculation ? { ...tool, calculation } : tool),
         url: null,
       },
     ],

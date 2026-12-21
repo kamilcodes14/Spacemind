@@ -11,6 +11,9 @@ import {
   AU,
   orbitalPeriodSeconds,
   circularPeriodFromAltitude,
+  circularVelocityFromAltitude,
+  escapeVelocityFromAltitude,
+  convertScientificUnits,
 } from '../../frontend/science/orbits.js';
 import {recipe} from '../../frontend/science/recipes.js';
 import {validateTool,toolResult} from '../../supabase/functions/_shared/science-tools.js';
@@ -58,6 +61,23 @@ test('circular Earth periods at standard altitudes (elements + helper)', () => {
     near(circularPeriodFromAltitude(alt).periodMinutes, expectedMin, 1e-9);
     near(el.period, orbitalPeriodSeconds(el.a, BODIES.Earth.mu), 1e-9);
   }
+});
+
+test('orbital and escape velocities use radius from the body centre',()=>{
+ near(circularVelocityFromAltitude(400,'Earth').speedKmS,7.6685581754,1e-9);
+ near(escapeVelocityFromAltitude(0,'Earth').speedKmS,11.1798754153,1e-9);
+ near(escapeVelocityFromAltitude(400,'Earth').speedKmS,10.8449789755,1e-9);
+ assert.throws(()=>circularVelocityFromAltitude(0,'Earth'),/Altitude/);
+ assert.throws(()=>escapeVelocityFromAltitude(-1,'Earth'),/Altitude/);
+ assert.throws(()=>escapeVelocityFromAltitude(0,'Jupiter'),/supported central body/);
+});
+test('scientific unit conversions use exact factors and reject incompatible units',()=>{
+ near(convertScientificUnits(1,'AU','km'),149597870.7,1e-7);
+ near(convertScientificUnits(180,'deg','rad'),Math.PI,1e-14);
+ near(convertScientificUnits(1,'day','s'),86400,1e-12);
+ assert.throws(()=>convertScientificUnits(1,'km','s'),/same physical quantity/);
+ assert.throws(()=>convertScientificUnits(1,'furlong','km'),/supported scientific units/);
+ assert.throws(()=>convertScientificUnits(Infinity,'km','m'),/Value/);
 });
 
 test('400 km Earth orbit: period, speed, and angular momentum',()=>{
