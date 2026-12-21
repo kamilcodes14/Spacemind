@@ -16,6 +16,8 @@ test('source classification is honest about preprints, abstracts and unknown ven
  assert.equal(classifySource({origin:'semantic_scholar_abstract',doi:'10.1/x'}).publication_status,'unknown');
  assert.equal(classifySource({origin:'uploaded_pdf',page:4}).evidence_label,'Uploaded PDF, page 4');
  assert.equal(classifySource({origin:'web'}).evidence_kind,'web');
+ assert.match(classifySource({origin:'web',url:'https://science.nasa.gov/exoplanets'}).evidence_label,/institutional domain/i);
+ assert.match(classifySource({origin:'web',url:'https://science.nasa.gov.example.org'}).evidence_label,/Web source/);
  for(const k of ['arxiv','arxiv_abstract','web'])assert.ok(!/published/i.test(classifySource({origin:k}).evidence_label));
 });
 test('canonical identity ignores arXiv version, DOI case and uploaded page suffix',()=>{

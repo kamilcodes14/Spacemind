@@ -14,6 +14,24 @@ const norm = (s) =>
     .replace(/[^\p{L}\p{N}.+\- ]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+const INSTITUTIONAL_DOMAINS = [
+  'nasa.gov',
+  'noaa.gov',
+  'usgs.gov',
+  'nist.gov',
+  'esa.int',
+  'eso.org',
+];
+function isInstitutionalDomain(url) {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return INSTITUTIONAL_DOMAINS.some(
+      (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+    );
+  } catch {
+    return false;
+  }
+}
 /**
  * Strip an arXiv prefix/version and lowercase an identifier without validating it.
  * @param {unknown} id - Identifier to normalize.
@@ -96,7 +114,9 @@ export function classifySource(s) {
     return {
       evidence_kind: 'web',
       publication_status: 'web_page',
-      evidence_label: 'Web source (publication status unverified)',
+      evidence_label: isInstitutionalDomain(s.url)
+        ? 'Government or institutional domain (peer-review status unverified)'
+        : 'Web source (publication status unverified)',
     };
   if (o === 'execution_output' || o === 'spacemind-tool-v1')
     return {
