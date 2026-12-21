@@ -12,6 +12,11 @@ if(!key.startsWith('sb_publishable_')){
 await rm('dist',{recursive:true,force:true});await mkdir('dist/assets',{recursive:true});
 for(const dir of ['cmaps','standard_fonts','wasm'])await cp('node_modules/pdfjs-dist/'+dir,'dist/assets/'+dir,{recursive:true});
 await copyFile('node_modules/pdfjs-dist/build/pdf.worker.mjs','dist/assets/pdf.worker.mjs');
+await mkdir('dist/assets/tesseract/core',{recursive:true});
+await mkdir('dist/assets/tesseract/lang',{recursive:true});
+await copyFile('node_modules/tesseract.js/dist/worker.min.js','dist/assets/tesseract/worker.min.js');
+for(const name of ['tesseract-core-lstm.wasm','tesseract-core-lstm.wasm.js','tesseract-core-simd-lstm.wasm','tesseract-core-simd-lstm.wasm.js','tesseract-core-relaxedsimd-lstm.wasm','tesseract-core-relaxedsimd-lstm.wasm.js'])await copyFile('node_modules/tesseract.js-core/'+name,'dist/assets/tesseract/core/'+name);
+await copyFile('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz','dist/assets/tesseract/lang/eng.traineddata.gz');
 await build({entryPoints:['frontend/paper-workspace.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',minify:true,outfile:'dist/assets/papers.js'});
 await build({entryPoints:['frontend/universe.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',minify:true,outfile:'dist/assets/universe.js'});
 for(const name of ['app.js','citation-export.js','evidence-view.js','styles.css','logo.png','logo.mp4'])await copyFile('frontend/'+name,'dist/assets/'+name);
