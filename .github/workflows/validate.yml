@@ -8,12 +8,40 @@ permissions:
 jobs:
   supabase:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install browser fixture dependencies
+        run: python -m pip install "openpyxl>=3.1.5,<4" numpy astropy reportlab "Pillow>=10.1"
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+        with:
+          chrome-version: 159.0.8154.107
+          install-dependencies: true
+      - name: Cache pinned Pyodide distribution
+        id: pyodide-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pyodide-314.0.7.tar.bz2
+          key: pyodide-full-314.0.7-sha256-192b5864e6e6d30ab074861af800cb8b4acb0998ef0f9342c3367448aeb86645
+      - name: Download pinned full Pyodide distribution
+        if: steps.pyodide-cache.outputs.cache-hit != 'true'
+        run: |
+          curl --fail --location --retry 3 \
+            --output "${RUNNER_TEMP}/pyodide-314.0.7.tar.bz2" \
+            https://github.com/pyodide/pyodide/releases/download/314.0.7/pyodide-314.0.7.tar.bz2
+      - name: Verify and extract Pyodide assets
+        run: |
+          echo "192b5864e6e6d30ab074861af800cb8b4acb0998ef0f9342c3367448aeb86645  ${RUNNER_TEMP}/pyodide-314.0.7.tar.bz2" | sha256sum --check
+          tar -xjf "${RUNNER_TEMP}/pyodide-314.0.7.tar.bz2" -C "${RUNNER_TEMP}"
+          test -f "${RUNNER_TEMP}/pyodide/pyodide.js"
       - run: npm ci
       - run: npm run check
       - run: npm test
@@ -23,3 +51,8 @@ jobs:
         env:
           SUPABASE_URL: https://example.supabase.co
           SUPABASE_PUBLISHABLE_KEY: sb_publishable_test_only
+      - name: Run real-browser Mission Lab integration tests
+        run: npm run test:browser
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          MISSION_LAB_PYODIDE_DIR: ${{ runner.temp }}/pyodide

@@ -1,8 +1,12 @@
 """Writes the real-format datasets used by the browser scenarios (CSV, JSON, XLSX, FITS + invalid files)."""
 import json, sys
+from io import BytesIO
 from pathlib import Path
 import numpy as np, openpyxl
 from astropy.io import fits
+from PIL import Image, ImageDraw, ImageFont
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas as pdf_canvas
 out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
 rng = np.random.default_rng(7)
 t = np.sort(rng.uniform(0, 40, 2500)); P, t0, dur, depth = 3.5, 1.2, 0.12, 0.01
@@ -38,4 +42,22 @@ with (out / "gaia.csv").open("w") as fh:
 (out / "bad").mkdir(exist_ok=True)
 (out / "bad" / "lc.csv").write_text("time,flux\n")  # same name as lc.csv, but invalid
 (out / "bad" / "lc.xlsx").write_bytes(b"PK\x03\x04 not really a workbook")
+# Real text-based and image-only PDFs exercise PDF.js and the shipped Tesseract worker/model.
+text_pdf = pdf_canvas.Canvas(str(out / "text.pdf"), pagesize=(612, 792))
+text_pdf.drawString(
+    72,
+    720,
+    "Orbital period: 92.56 minutes from a measured repeated transit signal.",
+)
+text_pdf.save()
+image = Image.new("RGB", (1200, 1600), "white")
+draw = ImageDraw.Draw(image)
+font = ImageFont.load_default(size=52)
+draw.text((90, 300), "SCANNED ASTRONOMY RESULTS", fill="black", font=font)
+draw.text((90, 430), "Orbital period: 92.56 minutes", fill="black", font=font)
+scan = BytesIO()
+image.save(scan, format="PNG")
+scanned_pdf = pdf_canvas.Canvas(str(out / "scanned.pdf"), pagesize=(612, 792))
+scanned_pdf.drawImage(ImageReader(BytesIO(scan.getvalue())), 0, 0, width=612, height=792)
+scanned_pdf.save()
 print("fixtures written", sorted(p.name for p in out.iterdir()))

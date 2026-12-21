@@ -1,7 +1,5 @@
 # SpaceMind
 
-> **Research-quality progress (provisional): 6.5/10 → 7/10 → 8/10.** The initial 22-question sample received 6.5/10, followed by 7/10 on the full 50-question evaluation. After substantial improvements to evidence verification, deterministic scientific calculations, research-paper analysis and PDF/OCR workflows, SpaceMind has a **provisional post-improvement assessment of 8/10**. This is an engineering-informed reassessment, **not a completed fresh 50-question retest**. The same 50 questions must be captured and graded again before 8/10 can be reported as a measured retest score.
-
 ## Status and evidence
 
 | Area | Status | Evidence |
