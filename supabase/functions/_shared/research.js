@@ -197,7 +197,7 @@ export async function research(input, history, deps) {
   const refs = [...parsed.answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
   const valid = refs.length > 0 && refs.every((n) => n >= 1 && n <= sources.length);
   if (!valid) warnings.push('Some details could not be verified. Please check the sources.');
-  onEvent?.('status', { stage: 'verifying', message: 'Checking cited claims against the evidence…' });
+  onEvent?.('status', { stage: 'verifying', message: 'Checking answer statements against the evidence…' });
   const checked = await verifyClaims(parsed.answer, sources, complete);
   const verification = { ...checked, claims: guardClaimNumbers(checked.claims, sources, { strictDocument: scoped }) };
   const ungroundedNumbers = scoped ? ungroundedAnswerNumbers(parsed.answer, sources) : [];
@@ -206,7 +206,7 @@ export async function research(input, history, deps) {
   }
   verification.claims = await verifyCatalogue(verification.claims, { admin: deps.admin, fetcher });
   const supported = verification.complete && verification.claims.length > 0 && verification.claims.every((c) => c.status === 'supported');
-  if (!supported) warnings.push('Some cited claims could not be verified against their sources.');
+  if (!supported) warnings.push('Some factual statements are unsupported or could not be verified against the cited sources.');
   sources = sources.map((source, i) => ({ ...source, claim_checks: i === 0 ? verification.claims : verification.claims.filter((c) => c.citations.includes(i + 1)), supporting_quotes: [...new Set(verification.claims.flatMap((c) => c.evidence.filter((e) => e.citation === i + 1).map((e) => e.quote)))] }));
   sources = sources.map((source, index) => ({ ...source, ...(index === 0 ? { evidence_summary: coverage } : {}), supporting_passages: (source.supporting_quotes || []).map((quote) => ({ quote, ...supportLink(source, quote) })) }));
   return {
