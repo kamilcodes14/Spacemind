@@ -63,24 +63,88 @@ test('numeric guard downgrades "supported" claims whose numbers are not in the c
 const rankAndVerify=answer=>async(_u,o)=>{const b=JSON.parse(o.body),sys=b.messages[0].content;
  const r=d=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(d)},finish_reason:'stop'}]}),{headers:{'Content-Type':'application/json'}});
  if(sys.startsWith('Rank evidence')){const {documents}=JSON.parse(b.messages[1].content);return r({ranking:documents.map((d,i)=>({index:d.index,relevance:1-i*.1}))});}
- if(sys.startsWith('Verify each')){const {claims}=JSON.parse(b.messages[1].content);return r({claims:claims.map(c=>({id:c.id,status:'supported',reason:'ok',evidence:c.snippets.map(s=>({citation:s.citation,quote:s.text.slice(0,60)}))}))});}
+ if(sys.startsWith('Check EVERY sentence')){const {claims}=JSON.parse(b.messages[1].content);return r({claims:claims.map(c=>({id:c.id,status:'supported',reason:'ok',evidence:c.snippets.map(s=>({citation:s.citation,quote:s.text}))}))});}
  return r({answer,confident:true,follow_up_questions:[]});};
 const base={question:'What radius was inferred for PSR J0740+6620?',chatId:'33333333-3333-4333-8333-333333333333',depth:'technical',useWeb:false};
+const runClaimScenario=async({answer,snippets,verification='normal'})=>{
+ const sources=snippets.map((snippet,index)=>({source_file:`Evidence ${index+1}`,origin:'arxiv',doc_id:`evidence-${index+1}`,url:`https://example.test/${index+1}`,snippet}));
+ const fetcher=async(_url,options)=>{
+  const body=JSON.parse(options.body),system=body.messages[0].content;
+  const result=data=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(data)},finish_reason:'stop'}]}),{headers:{'Content-Type':'application/json'}});
+  if(system.startsWith('Rank evidence')){
+   const {documents}=JSON.parse(body.messages[1].content);
+   return result({ranking:documents.map(doc=>({index:doc.index,relevance:1-doc.index*.1}))});
+  }
+  if(system.startsWith('Check EVERY sentence')){
+   if(verification==='malformed')
+    return new Response(JSON.stringify({choices:[{message:{content:'not JSON'},finish_reason:'stop'}]}),{headers:{'Content-Type':'application/json'}});
+   const {claims}=JSON.parse(body.messages[1].content);
+   return result({claims:claims.map(claim=>({
+    id:claim.id,status:'supported',reason:'The model says supported.',
+    evidence:verification==='wrong-reference'
+     ?[{citation:1,quote:sources[0].snippet}]
+     :claim.snippets.map(source=>({citation:source.citation,quote:verification==='unrelated-quote'?source.text.split('.')[0]+'.':source.text}))
+   }))});
+  }
+  return result({answer,confident:true,follow_up_questions:[]});
+ };
+ return research(base,[],{env:{GROQ_API_KEY:'test'},lookupPapers:async()=>sources,fetcher});
+};
 test('research(): duplicates collapse, sources are labelled, coverage and passage links are returned',async()=>{
  const r=await research(base,[],{env:{GROQ_API_KEY:'t'},lookupPapers:async()=>[A,F,F2],fetcher:rankAndVerify('The radius is near 12.4 km [1].')});
  assert.equal(r.citations.length,2);assert.equal(r.evidence_summary.duplicates_removed,1);
  assert.equal(r.citations[0].evidence_kind,'full_text');assert.equal(r.citations[0].publication_status,'unknown');
  assert.equal(r.evidence_summary.full_text_documents,1);
  assert.ok(r.citations[0].supporting_passages.length>=1&&r.citations[0].supporting_passages[0].quote);
- assert.equal(r.claim_checks[0].support_basis,'model_verifier_with_exact_quote');assert.equal(r.confident,true);
+ assert.equal(r.claim_checks[0].support_basis,'model_and_deterministic_validation');assert.equal(r.confident,true);
 });
 test('research(): a verifier "supported" label with a number absent from the excerpt cannot produce a confident answer',async()=>{
  const r=await research(base,[],{env:{GROQ_API_KEY:'t'},lookupPapers:async()=>[F],fetcher:rankAndVerify('The radius is near 13.9 km [1].')});
- assert.equal(r.claim_checks[0].status,'partial');assert.equal(r.confident,false);assert.ok(r.warnings.some(w=>/could not be verified/.test(w)));
+ assert.equal(r.claim_checks[0].status,'unsupported');assert.equal(r.confident,false);assert.ok(r.warnings.some(w=>/factual statements are unsupported/.test(w)));
 });
 test('research(): a lone abstract triggers an explicit abstract-only warning',async()=>{
  const r=await research(base,[],{env:{GROQ_API_KEY:'t'},lookupPapers:async()=>[A],fetcher:rankAndVerify('The radius is near 12.4 km [1].')});
  assert.ok(r.warnings.some(w=>/Only paper abstracts/.test(w)));assert.equal(r.citations[0].evidence_kind,'abstract');
+});
+test('research(): uncited assertions remain visible as unsupported beside cited facts',async()=>{
+ const answer='Mars has polar ice [1]. The Sun has liquid oceans.';
+ const r=await runClaimScenario({answer,snippets:['Mars has polar ice.']});
+ assert.equal(r.answer,answer);assert.deepEqual(r.claim_checks.map(c=>c.status),['supported','unsupported']);
+ assert.equal(r.confident,false);assert.ok(r.claim_checks[0].evidence[0].quote);assert.equal(r.claim_checks[1].evidence.length,0);
+ assert.ok(r.warnings.some(w=>/factual statements are unsupported/.test(w)));
+});
+test('research(): verifier support cannot override unrelated, negated, reversed or wrong-unit evidence',async()=>{
+ const cases=[
+  {answer:'Mars does not have polar ice [1].',snippets:['Mars has polar ice.']},
+  {answer:'Mars has a thin atmosphere [1].',snippets:['Mars has a thick atmosphere.']},
+  {answer:'The Sun has liquid oceans [1].',snippets:['Mars has polar ice. The Sun is a star.'],verification:'unrelated-quote'},
+  {answer:'Mars has polar ice [1].',snippets:['Earth has polar ice.']},
+  {answer:'Mars orbits Earth [1].',snippets:['Earth orbits Mars.']},
+  {answer:'The radius is 12.4 m [1].',snippets:['The radius is 12.4 km.']},
+  {answer:'The radius is 12.4 ± 0.3 km [1].',snippets:['The radius is 12.4 km.']},
+  {answer:'The radius is 2.08 solar masses [1].',snippets:['The mass is 2.08 solar masses. The radius is 2.08 km.']},
+  {answer:'Mars has polar ice and a breathable atmosphere [1].',snippets:['Mars has polar ice.']},
+ ];
+ for(const scenario of cases){
+  const r=await runClaimScenario(scenario);
+  assert.equal(r.claim_checks[0].status,'unsupported',scenario.answer);
+  assert.equal(r.confident,false,scenario.answer);
+  assert.ok(r.warnings.length,scenario.answer);
+ }
+});
+test('research(): unsupported source indices and malformed verifier output fail closed',async()=>{
+ const wrongReference=await runClaimScenario({answer:'The Sun is a star [2].',snippets:['Mars has polar ice.','The Sun is a star.'],verification:'wrong-reference'});
+ assert.equal(wrongReference.claim_checks[0].status,'unsupported');assert.equal(wrongReference.confident,false);
+ const malformed=await runClaimScenario({answer:'Mars has polar ice [1].',snippets:['Mars has polar ice.'],verification:'malformed'});
+ assert.equal(malformed.verification_complete,false);assert.equal(malformed.claim_checks[0].status,'unsupported');assert.equal(malformed.confident,false);
+});
+test('research(): multiple claims, post-punctuation citations and direct positive controls stay supported',async()=>{
+ const multiple=await runClaimScenario({answer:'Mars has polar ice [1] and the Sun is a star [2].',snippets:['Mars has polar ice.','The Sun is a star.']});
+ assert.deepEqual(multiple.claim_checks.map(c=>c.status),['supported']);assert.equal(multiple.confident,true);
+ assert.equal(multiple.claim_checks[0].evidence.length,2);
+ const trailing=await runClaimScenario({answer:'Mars has polar ice. [1]',snippets:['Mars has polar ice.']});
+ assert.deepEqual(trailing.claim_checks[0].citations,[1]);assert.equal(trailing.confident,true);
+ assert.equal(trailing.citations[0].supporting_passages[0].quote,'Mars has polar ice.');
 });
 test('research(): in auto mode with a fresh-news query, paper evidence precedes web evidence even when web is retrieved first',async()=>{
  const inner=rankAndVerify('The radius is near 12.4 km [1]. A recent news item exists [2].');

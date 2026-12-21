@@ -683,7 +683,7 @@ export async function research(input, history, deps) {
     );
   onEvent?.('status', {
     stage: 'verifying',
-    message: 'Checking cited claims against the evidence…',
+    message: 'Checking answer statements against the evidence…',
   });
   const checked = await verifyClaims(parsed.answer, sources, complete);
   const verification = {
@@ -700,7 +700,7 @@ export async function research(input, history, deps) {
     verification.claims.every((c) => c.status === 'supported');
   if (!supported)
     warnings.push(
-      'Some cited claims could not be verified against their sources.',
+      'Some factual statements are unsupported or could not be verified against the cited sources.',
     );
   sources = sources.map((source, i) => ({
     ...source,

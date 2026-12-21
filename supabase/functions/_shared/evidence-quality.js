@@ -363,9 +363,10 @@ export function guardClaimNumbers(claims, sources) {
     return {
       ...c,
       support_basis:
-        c.status === 'unverified'
+        c.support_basis ||
+        (c.status === 'unverified'
           ? 'not_checked'
-          : 'model_verifier_with_exact_quote',
+          : 'model_verifier_with_exact_quote'),
     };
   });
 }
