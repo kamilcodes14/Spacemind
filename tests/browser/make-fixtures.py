@@ -21,9 +21,16 @@ lam = np.arange(6000.0, 7400.0, 1.0); centre = 6562.8 * 1.03; sig = 6 / (2 * np.
 fl = 10 + 0.002 * (lam - centre) + 3 * np.exp(-0.5 * ((lam - centre) / sig) ** 2) + np.random.default_rng(5).normal(0, 0.15, lam.size)
 srows = list(zip(lam.tolist(), fl.tolist(), [0.15] * lam.size))
 (out / "spectrum.csv").write_text("wavelength,flux,flux_err\n" + "\n".join(",".join(map(repr, r)) for r in srows))
+(out / "spectrum.json").write_text(json.dumps([{"wavelength": a, "flux": b, "flux_err": c} for a, b, c in srows]))
 wb = openpyxl.Workbook(); ws = wb.active; ws.append(["Wavelength", "Flux", "Flux_Err"]); [ws.append(r) for r in srows]; wb.save(out / "spectrum.xlsx")
 sc = [fits.Column(name="WAVE", format="D", array=lam), fits.Column(name="FLUX", format="D", array=fl), fits.Column(name="ERR", format="D", array=np.full(lam.size, 0.15))]
 fits.HDUList([fits.PrimaryHDU(), fits.BinTableHDU.from_columns(sc, name="SPEC")]).writeto(out / "spectrum.fits", overwrite=True)
+# A small Gaia-like CSV lets the HR-diagram recipe run without an external archive or mocked Python runtime.
+with (out / "gaia.csv").open("w") as fh:
+    fh.write("source_id,parallax,parallax_over_error,phot_g_mean_mag,bp_rp\n")
+    for i in range(60):
+        colour = "nan" if i == 7 else repr(0.3 + i * 0.03)
+        fh.write(f"{1000+i},{2+i*0.1},{20+i},{9+i*0.1},{colour}\n")
 (out / "corrupt.xlsx").write_bytes(b"PK\x03\x04 not really a workbook")
 (out / "headeronly.csv").write_text("time,flux\n")
 (out / "empty.csv").write_bytes(b"")

@@ -33,7 +33,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
   const note = document.createElement('p');
   note.className = 'science-note';
   note.textContent =
-    'Runs on this device. Review edited or AI-written code before running. Uploads stay in this temporary session (64 MB/file). Stop resets Python and clears files. Poliastro is not available in this runtime.';
+    'Runs on this device. Review edited or AI-written code before running. Uploads stay in this temporary session (64 MB/file, 128 MB total). Python memory is capped at 1 GiB. Stop resets Python and clears files. Poliastro is not available in this runtime.';
   const status = document.createElement('p');
   status.className = 'science-status';
   status.setAttribute('role', 'status');

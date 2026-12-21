@@ -2,6 +2,10 @@
 let runtime;
 let outputSize = 0;
 let outputTruncated = false;
+let memoryLimitExceeded = false;
+const MAX_PYTHON_MEMORY = 1024 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+const MAX_WORKSPACE_BYTES = 128 * 1024 * 1024;
 const emit = (type, text) => {
   if (type === 'stdout' || type === 'stderr') {
     outputSize += text.length;
@@ -20,6 +24,19 @@ async function initialize() {
     stdout: (s) => emit('stdout', s),
     stderr: (s) => emit('stderr', s),
   });
+  const memory = runtime._module.memory;
+  const grow = WebAssembly.Memory.prototype.grow;
+  // Pyodide 314.0.7 has no per-instance heap limit; this worker owns the memory.
+  WebAssembly.Memory.prototype.grow = function (pages) {
+    if (
+      this === memory &&
+      memory.buffer.byteLength + pages * 65536 > MAX_PYTHON_MEMORY
+    ) {
+      memoryLimitExceeded = true;
+      throw new RangeError('Mission Lab Python memory limit reached.');
+    }
+    return grow.call(this, pages);
+  };
   await runtime.loadPackage([
     'numpy',
     'scipy',
@@ -39,15 +56,29 @@ onmessage = async (e) => {
   const m = e.data;
   outputSize = 0;
   outputTruncated = false;
+  memoryLimitExceeded = false;
   try {
     emit('status', 'Loading scientific Python…');
     const py = await initialize();
     if (m.type === 'upload') {
       if (
         !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,120}$/.test(m.name) ||
-        m.bytes.byteLength > 64 * 1024 * 1024
+        m.bytes.byteLength > MAX_UPLOAD_BYTES
       )
         throw Error('Use a simple filename and a file smaller than 64 MB.');
+      const currentBytes = py.FS.readdir('/work')
+        .filter((name) => name !== '.' && name !== '..')
+        .reduce((sum, name) => sum + py.FS.stat('/work/' + name).size, 0);
+      const previousBytes = py.FS.analyzePath('/work/' + m.name).exists
+        ? py.FS.stat('/work/' + m.name).size
+        : 0;
+      if (
+        currentBytes - previousBytes + m.bytes.byteLength >
+        MAX_WORKSPACE_BYTES
+      )
+        throw Error(
+          'Keep total uploaded files below 128 MB. Stop/reset to clear files.',
+        );
       py.FS.writeFile('/work/' + m.name, new Uint8Array(m.bytes));
       emit('done', 'Uploaded ' + m.name + ' to /work');
       return;
@@ -178,6 +209,11 @@ onmessage = async (e) => {
       `Executed in ${((performance.now() - started) / 1000).toFixed(2)} s. Numerical checks, when present, are shown above.`,
     );
   } catch (e) {
-    emit('error', String(e.message || e).slice(-6000));
+    emit(
+      'error',
+      memoryLimitExceeded
+        ? 'Mission Lab reached its 1 GiB Python memory limit. Stop/reset to free memory, or try a smaller calculation.'
+        : String(e.message || e).slice(-6000),
+    );
   }
 };
