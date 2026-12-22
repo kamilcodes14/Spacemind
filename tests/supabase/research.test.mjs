@@ -10,7 +10,7 @@ const response=data=>new Response(JSON.stringify(data),{headers:{'Content-Type':
 const model=answer=>async(_url,options)=>{
  const body=options?JSON.parse(options.body):null;
  if(body?.messages?.[0]?.content.startsWith('Check EVERY sentence')){
-   const {claims}=JSON.parse(body.messages[1].content);
+   const payload=JSON.parse(body.messages[1].content);const claims=payload.claims.map(c=>({...c,snippets:payload.snippets.filter(s=>c.citations.includes(s.citation))}));
    return response({choices:[{message:{content:JSON.stringify({claims:claims.map(c=>({id:c.id,status:'supported',evidence:c.snippets.map(s=>({citation:s.citation,quote:s.text}))}))})}}]});
  }
  return response({choices:[{message:{content:JSON.stringify({answer,confident:true,follow_up_questions:['Why?']})}}]});

@@ -180,8 +180,8 @@ const rankAndVerify = (answer) => async (_u, o) => {
     const { documents } = JSON.parse(b.messages[1].content);
     return r({ ranking: documents.map((d, i) => ({ index: d.index, relevance: 1 - i * 0.1 })) });
   }
-  if (sys.startsWith('Verify each')) {
-    const { claims } = JSON.parse(b.messages[1].content);
+  if (sys.startsWith('Check EVERY sentence')) {
+    const payload=JSON.parse(b.messages[1].content);const claims=payload.claims.map(c=>({...c,snippets:payload.snippets.filter(s=>c.citations.includes(s.citation))}));
     return r({
       claims: claims.map((c) => ({
         id: c.id,

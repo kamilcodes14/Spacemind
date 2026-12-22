@@ -65,7 +65,7 @@ test('numeric guard downgrades "supported" claims whose numbers are not in the c
 const rankAndVerify=answer=>async(_u,o)=>{const b=JSON.parse(o.body),sys=b.messages[0].content;
  const r=d=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(d)},finish_reason:'stop'}]}),{headers:{'Content-Type':'application/json'}});
  if(sys.startsWith('Rank evidence')){const {documents}=JSON.parse(b.messages[1].content);return r({ranking:documents.map((d,i)=>({index:d.index,relevance:1-i*.1}))});}
- if(sys.startsWith('Check EVERY sentence')){const {claims}=JSON.parse(b.messages[1].content);return r({claims:claims.map(c=>({id:c.id,status:'supported',reason:'ok',evidence:c.snippets.map(s=>({citation:s.citation,quote:s.text}))}))});}
+ if(sys.startsWith('Check EVERY sentence')){const payload=JSON.parse(b.messages[1].content);const claims=payload.claims.map(c=>({...c,snippets:payload.snippets.filter(s=>c.citations.includes(s.citation))}));return r({claims:claims.map(c=>({id:c.id,status:'supported',reason:'ok',evidence:c.snippets.map(s=>({citation:s.citation,quote:s.text}))}))});}
  return r({answer,confident:true,follow_up_questions:[]});};
 const base={question:'What radius was inferred for PSR J0740+6620?',chatId:'33333333-3333-4333-8333-333333333333',depth:'technical',useWeb:false};
 const runClaimScenario=async({answer,snippets,verification='normal'})=>{
@@ -80,7 +80,7 @@ const runClaimScenario=async({answer,snippets,verification='normal'})=>{
   if(system.startsWith('Check EVERY sentence')){
    if(verification==='malformed')
     return new Response(JSON.stringify({choices:[{message:{content:'not JSON'},finish_reason:'stop'}]}),{headers:{'Content-Type':'application/json'}});
-   const {claims}=JSON.parse(body.messages[1].content);
+   const payload=JSON.parse(body.messages[1].content);const claims=payload.claims.map(c=>({...c,snippets:payload.snippets.filter(s=>c.citations.includes(s.citation))}));
    return result({claims:claims.map(claim=>({
     id:claim.id,status:'supported',reason:'The model says supported.',
     evidence:verification==='wrong-reference'
@@ -138,7 +138,7 @@ test('research(): unsupported source indices and malformed verifier output fail 
  const wrongReference=await runClaimScenario({answer:'The Sun is a star [2].',snippets:['Mars has polar ice.','The Sun is a star.'],verification:'wrong-reference'});
  assert.equal(wrongReference.claim_checks[0].status,'unsupported');assert.equal(wrongReference.confident,false);
  const malformed=await runClaimScenario({answer:'Mars has polar ice [1].',snippets:['Mars has polar ice.'],verification:'malformed'});
- assert.equal(malformed.verification_complete,false);assert.equal(malformed.claim_checks[0].status,'unsupported');assert.equal(malformed.confident,false);
+ assert.equal(malformed.verification_complete,false);assert.equal(malformed.claim_checks[0].status,'unverified');assert.equal(malformed.confident,false);
 });
 test('research(): multiple claims, post-punctuation citations and direct positive controls stay supported',async()=>{
  const multiple=await runClaimScenario({answer:'Mars has polar ice [1] and the Sun is a star [2].',snippets:['Mars has polar ice.','The Sun is a star.']});

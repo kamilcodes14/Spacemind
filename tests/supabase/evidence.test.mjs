@@ -14,7 +14,7 @@ test('verification accepts only direct quotes from the actually cited source',as
  const r=await verifyClaims(answer,sources,complete({claims:[{id:0,status:'supported',evidence:[{citation:1,quote:'Mars has polar ice'}]},{id:1,status:'supported',evidence:[{citation:2,quote:'Invented supporting quote'}]}]}));assert.equal(r.claims[0].status,'supported');assert.equal(r.claims[1].status,'unsupported');assert.equal(r.claims[1].evidence.length,0);
 });
 test('missing and duplicate verification rows fail closed',async()=>{
- for(const claims of [[],[{id:0,status:'supported'},{id:0,status:'supported'}]]){const r=await verifyClaims('Mars ice [1]. Sun star [2].',sources,complete({claims}));assert.equal(r.complete,false);assert(r.claims.every(c=>c.status==='unsupported'));}
+ for(const claims of [[],[{id:0,status:'supported'},{id:0,status:'supported'}]]){const r=await verifyClaims('Mars ice [1]. Sun star [2].',sources,complete({claims}));assert.equal(r.complete,false);assert(r.claims.every(c=>c.status==='unverified'));}
 });
 test('out-of-range citations cannot become supported',async()=>{const r=await verifyClaims('Mars has cities [99].',sources,complete({claims:[{id:0,status:'supported',evidence:[{citation:1,quote:'Mars has polar ice'}]}]}));assert.equal(r.claims[0].status,'unsupported');});
 test('all sentences and citations on either side of punctuation stay attached',()=>{
@@ -70,3 +70,22 @@ test('frontend requires done and propagates stream errors',async()=>{
 });
 
 test('decimal measurements are preserved within individual answer claims',()=>{const claims=answerClaims('The mass is 1.5 solar masses [1]. It is warm [2].');assert.equal(claims.length,2);assert.match(claims[0].text,/1\.5/);});
+
+test('author-year citations and headings do not create fragment claims',()=>{
+ const claims=answerClaims('**Methods**\n- Field transects (Ziter et al. 2019) measured air temperature [1].\n- Du et al. (2024) compared cooling [1].');
+ assert.equal(claims.length,2);assert.match(claims[1].text,/^- Du et al\. \(2024\)/);
+});
+test('long answers are checked in batches and a failed batch is unverified, not unsupported',async()=>{
+ const answer=Array.from({length:60},()=>'Mars has polar ice [1].').join(' ');
+ let calls=0;
+ const fake=async messages=>{calls++;const {claims}=JSON.parse(messages[1].content);if(claims[0].id===10)return 'not json';return JSON.stringify({claims:claims.map(c=>({id:c.id,status:'supported',evidence:[{citation:1,quote:'Mars has polar ice'}]}))});};
+ const r=await verifyClaims(answer,[{snippet:'Mars has polar ice.'}],fake);
+ assert.equal(calls,7);assert.equal(r.complete,false);
+ assert.equal(r.claims.filter(c=>c.status==='supported').length,50);
+ assert.equal(r.claims.filter(c=>c.status==='unverified').length,10);
+});
+test('an author-year attribution does not block a matching quote',async()=>{
+ const quote='A park was 0.94 °C cooler in the day.';
+ const r=await verifyClaims('A park was 0.94 °C cooler in the day (Bowler et al. 2010) [1].',[{snippet:quote}],complete({claims:[{id:0,status:'supported',evidence:[{citation:1,quote}]}]}));
+ assert.equal(r.claims[0].status,'supported');
+});

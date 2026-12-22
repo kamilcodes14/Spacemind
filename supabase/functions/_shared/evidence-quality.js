@@ -1,3 +1,4 @@
+import { stripAttributions } from './evidence.js';
 // Phase 2: source identity, de-duplication, paper-first ordering, evidence coverage and
 // supporting-passage links. Pure functions: no network, no model calls.
 // Honesty rules: "preprint" is only claimed for arXiv records; nothing is called "published"
@@ -421,7 +422,10 @@ function claimEvidenceText(claim, sources) {
 export function guardClaimNumbers(claims, sources, { strictDocument = false } = {}) {
   return claims.map((c) => {
     const evidence = claimEvidenceText(c, sources);
-    const missing = missingNumbersInEvidence(c.text, evidence);
+    const missing = missingNumbersInEvidence(
+      stripAttributions(c.text),
+      evidence,
+    );
     if (
       missing.length &&
       (c.status === 'supported' || c.status === 'partial')
