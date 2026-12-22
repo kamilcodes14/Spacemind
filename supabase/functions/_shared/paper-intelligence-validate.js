@@ -88,22 +88,73 @@ function tokens(s) {
   );
 }
 
-/** Token-overlap heuristic — not semantic entailment. */
+const SEMANTIC_SYNONYMS = new Map([
+  ['parks', 'park'], ['greenspace', 'park'], ['greenspaces', 'park'],
+  ['green', 'park'], ['vegetation', 'canopy'], ['trees', 'tree'],
+  ['cooler', 'cool'], ['cooling', 'cool'], ['cooled', 'cool'],
+  ['lower', 'cool'], ['lowered', 'cool'], ['reduced', 'cool'],
+  ['decrease', 'cool'], ['decreased', 'cool'], ['reduction', 'cool'],
+  ['daytime', 'day'], ['diurnal', 'day'],
+  ['lst', 'surface'], ['land', 'surface'], ['residents', 'resident'],
+  ['people', 'resident'], ['felt', 'feel'],
+]);
+
+function semanticTokens(value) {
+  return new Set([...tokens(value)].map((token) => SEMANTIC_SYNONYMS.get(token) || token));
+}
+
+function metricMismatch(claim, quote) {
+  const claimAir = /\b(?:air|ambient)\s+(?:temperature|temp|cooling)\b/i.test(claim);
+  const quoteSurface = /\b(?:land\s+surface|surface)\s+(?:temperature|temp|cooling)\b|\bLST\b/i.test(quote);
+  const claimSurface = /\b(?:land\s+surface|surface)\s+(?:temperature|temp|cooling)\b|\bLST\b/i.test(claim);
+  const quoteAir = /\b(?:air|ambient)\s+(?:temperature|temp|cooling)\b/i.test(quote);
+  if ((claimAir && quoteSurface) || (claimSurface && quoteAir)) return true;
+  const experience = /\b(?:residents?|people)\b.{0,40}\b(?:feel|feeling|felt|comfort)\b|\b(?:feel|feeling|felt|comfort)\b.{0,40}\b(?:residents?|people)\b/i.test(claim);
+  return experience && quoteSurface;
+}
+
+function approximateNumberMatch(claim, quote) {
+  if (!/\b(?:about|around|roughly|approximately|approx\.?|near)\b/i.test(claim)) return false;
+  const values = (text) => [...text.matchAll(/(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])/g)].map((m) => Number(m[1]));
+  const claimValues = values(claim);
+  const quoteValues = values(quote);
+  if (claimValues.length !== 1 || !quoteValues.length) return false;
+  return quoteValues.some((value) => Math.abs(value - claimValues[0]) <= Math.max(0.1, Math.abs(claimValues[0]) * 0.1));
+}
+
+function scopeMismatch(claim, quote) {
+  return /\b(?:observed|recorded|prevented|avoided)\b.{0,35}\b(?:every year|annually|each year)\b/i.test(claim) &&
+    /\b(?:model(?:led|ed)?|counterfactual|scenario|simulation|projected)\b/i.test(quote);
+}
+
+function thresholdContradiction(claim, quote) {
+  const threshold = claim.match(/\bno cooling\b.{0,80}\buntil\b.{0,30}?(\d+(?:\.\d+)?)\s*%/i);
+  if (!threshold) return false;
+  const limit = Number(threshold[1]);
+  const values = [...quote.matchAll(/\b(?:below|under|less than)\s+(\d+(?:\.\d+)?)\s*%/gi)].map((m) => Number(m[1]));
+  return values.some((value) => value <= limit) && /\b(?:cool(?:ing|ed)?|temperature|reduction)\b/i.test(quote);
+}
+
+/** A conservative document-grounding result; it is not independent verification. */
+export function assessDocumentClaim(claim, quote) {
+  if (metricMismatch(claim, quote)) return { status: 'metric_mismatch', reason: 'The claim and passage refer to different temperature or human-experience measures.' };
+  if (scopeMismatch(claim, quote)) return { status: 'modelled_counterfactual', reason: 'The passage describes a modeled scenario, not an observed annual outcome.' };
+  if (thresholdContradiction(claim, quote) || hasPolarityContradiction(claim, quote)) return { status: 'contradicted', reason: 'The passage conflicts with the claim’s direction, polarity, or stated threshold.' };
+  if (!numbersSupportedByEvidence(claim, quote) && !approximateNumberMatch(claim, quote)) {
+    return { status: 'insufficient_evidence', reason: 'The passage does not support the claim’s quantitative value.' };
+  }
+  const ct = semanticTokens(claim);
+  const qt = semanticTokens(quote);
+  if (!ct.size || !qt.size) return { status: 'insufficient_evidence', reason: 'The claim or passage has no usable content terms.' };
+  const overlap = [...ct].filter((token) => qt.has(token)).length;
+  const need = ct.size <= 2 ? ct.size : Math.max(2, Math.ceil(ct.size * 0.6));
+  if (overlap < need) return { status: 'insufficient_evidence', reason: 'The passage does not adequately address the claim’s subject and relationship.' };
+  return { status: 'supported_by_uploaded_document', reason: 'A matching quantitative passage appears in the uploaded document.' };
+}
+
+/** Compatibility boolean for callers that need only a document-grounding gate. */
 export function claimSupportedByQuote(claim, quote) {
-  // Numeric facts must be present exactly in the supporting quote; topical overlap is not enough.
-  if (!numbersSupportedByEvidence(claim, quote)) return false;
-  if (hasPolarityContradiction(claim, quote)) return false;
-  const ct = tokens(claim);
-  const qt = tokens(quote);
-  if (!ct.size || !qt.size) return false;
-  // Prefer precision over recall: a single shared topic word must not make
-  // an unrelated passage look like evidence. Short claims must match every
-  // meaningful token; longer claims need at least 60% overlap.
-  const need =
-    ct.size <= 2 ? ct.size : Math.max(2, Math.ceil(ct.size * 0.6));
-  let n = 0;
-  for (const t of ct) if (qt.has(t)) n++;
-  return n >= need;
+  return assessDocumentClaim(claim, quote).status === 'supported_by_uploaded_document';
 }
 
 function normalizeClaims(value, field) {
@@ -136,10 +187,9 @@ function resolveEvidence(claim, evidence, pageText, field) {
     if (!body.includes(span.quote)) {
       throw new PaperSchemaError(`${field}: evidence quote not found on page ${page}.`);
     }
-    if (!claimSupportedByQuote(claim.text, span.quote)) {
-      throw new PaperSchemaError(
-        `${field}: evidence quote is unrelated to the claim (token-overlap heuristic; not semantic entailment).`,
-      );
+    const assessment = assessDocumentClaim(claim.text, span.quote);
+    if (assessment.status !== 'supported_by_uploaded_document') {
+      throw new PaperSchemaError(`${field}: ${assessment.reason}`);
     }
     spans.push(span);
   }
@@ -211,6 +261,11 @@ export function validateExtraction(payload, extractedPages) {
     out[field] = claims.map((c, i) => ({
       text: c.text,
       evidence: resolveEvidence(c, evidence, pageText, `${field}[${i}]`),
+      provenance: {
+        support_status: 'supported_by_uploaded_document',
+        independent_source_verification: 'not_performed',
+        scientifically_verified: false,
+      },
     }));
   }
 
@@ -227,11 +282,11 @@ export function validateExtraction(payload, extractedPages) {
     validation: {
       schema_valid: true,
       scientifically_verified: false,
-      relatedness_check: 'token_overlap_heuristic_not_semantic_entailment',
+      relatedness_check: 'deterministic_semantic_and_measurement_safeguards',
     },
     limitations: [
       'Schema validity is not scientific verification.',
-      'Claim–quote relatedness uses a token-overlap heuristic, not semantic entailment.',
+      'Claim–quote relatedness uses deterministic text and measurement safeguards, not an independent semantic verifier.',
       'Missing pages, OCR errors and truncated excerpts can reject valid scientific content.',
     ],
   };

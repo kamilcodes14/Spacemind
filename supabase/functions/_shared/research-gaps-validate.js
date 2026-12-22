@@ -92,7 +92,7 @@ export function assessSearchCoverage({
     inaccessible_source_count: inaccessible.length,
     papers_considered,
     reasons,
-    note: 'Coverage assessment describes search documentation only; it does not confirm scientific novelty.',
+    note: 'Coverage assessment describes search documentation only; it does not confirm scientific novelty. Selected-paper analysis cannot establish that a gap is novel across the wider literature.',
   };
 }
 
@@ -219,6 +219,8 @@ export function buildGapReport({
       classification_basis,
       status: 'candidate_not_confirmed_novelty',
       scientifically_verified: false,
+      corpus_scope: 'selected_papers_only',
+      novelty_assessment: 'not_assessed',
     };
   });
 
@@ -256,13 +258,13 @@ export function buildGapReport({
       'Passing validation does not mean scientifically verified.',
       'Only explicit_author_gap with related quotes may be evidence_backed; other types are tentative_inference.',
       'Token-overlap relatedness is a heuristic, not semantic entailment.',
-      'Selected-library-only runs do not constitute external literature coverage for novelty assessment.',
+      'Candidates are grounded only in the selected paper corpus; novelty across the wider literature was not assessed.',
     ],
   };
 }
 
 const EXPLICIT_GAP_RE =
-  /\b(future work|further research|open questions?|remains? (?:unclear|unknown|unresolved)|we leave .+ for future|not (?:been )?addressed in this (?:work|paper|study)|beyond the scope of this)\b/i;
+  /\b(future work|further research|open questions?|remains? (?:unclear|unknown|unresolved)|we leave .+ for future|not (?:been )?addressed in this (?:work|paper|study)|beyond the scope of this|there is (?:a |an )?(?:need|lack) for|has yet to be (?:studied|investigated|examined)|remains? to be (?:studied|investigated|examined))\b/i;
 
 const LIMITATION_RE =
   /\b(limitation|limited by|constrained by|we (?:do not|cannot) claim)\b/i;
