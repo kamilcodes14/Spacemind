@@ -10,6 +10,60 @@ const STOP = new Set(
   ),
 );
 
+const POLARITY_GROUPS = [
+  /\b(?:increase(?:s|d|ing)?|rise(?:s|n|ing)?|rose|grow(?:s|n|ing)?|grew|higher)\b/gi,
+  /\b(?:decrease(?:s|d|ing)?|fall(?:s|en|ing)?|fell|lower|reduce(?:s|d|ing)?)\b/gi,
+  /\b(?:positive|positively)\b/gi,
+  /\b(?:negative|negatively)\b/gi,
+];
+
+function polarityAssertions(value) {
+  const assertions = [];
+  for (let group = 0; group < POLARITY_GROUPS.length; group++) {
+    const pattern = POLARITY_GROUPS[group];
+    pattern.lastIndex = 0;
+    for (const match of value.matchAll(pattern)) {
+      const clauseStart = Math.max(
+        value.lastIndexOf('.', match.index),
+        value.lastIndexOf(';', match.index),
+        value.lastIndexOf(',', match.index),
+      );
+      const context = [
+        ...tokens(value.slice(clauseStart + 1, match.index)),
+      ].slice(-5);
+      const before = value.slice(clauseStart + 1, match.index);
+      assertions.push({
+        group,
+        context,
+        negated: /\b(?:not|never|no)\b|n't\b/i.test(before),
+      });
+    }
+  }
+  return assertions;
+}
+
+function hasPolarityContradiction(claim, quote) {
+  const claimAssertions = polarityAssertions(claim);
+  const quoteAssertions = polarityAssertions(quote);
+  const direction = (assertion) =>
+    (assertion.group % 2 === 0 ? 1 : -1) * (assertion.negated ? -1 : 1);
+  return claimAssertions.some((assertion) =>
+    quoteAssertions.some((quoted) => {
+      if (direction(assertion) === direction(quoted)) return false;
+      const sharedContext = assertion.context.filter((token) =>
+        quoted.context.includes(token),
+      );
+      if (!sharedContext.length) return false;
+      const matchingPolarity = quoteAssertions.some(
+        (candidate) =>
+          direction(candidate) === direction(assertion) &&
+          candidate.context.some((token) => assertion.context.includes(token)),
+      );
+      return !matchingPolarity;
+    }),
+  );
+}
+
 export class PaperSchemaError extends Error {
   constructor(message) {
     super(message);
@@ -38,6 +92,7 @@ function tokens(s) {
 export function claimSupportedByQuote(claim, quote) {
   // Numeric facts must be present exactly in the supporting quote; topical overlap is not enough.
   if (!numbersSupportedByEvidence(claim, quote)) return false;
+  if (hasPolarityContradiction(claim, quote)) return false;
   const ct = tokens(claim);
   const qt = tokens(quote);
   if (!ct.size || !qt.size) return false;

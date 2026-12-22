@@ -92,3 +92,29 @@ test('token overlap requires substantial claim coverage', () => {
     false,
   );
 });
+
+test('claim support rejects reversed directional polarity while accepting a matching claim', () => {
+  const claim = 'The transit depth increased to 1.2 percent.';
+  assert.equal(
+    claimSupportedByQuote(claim, 'The transit depth decreased to 1.2 percent.'),
+    false,
+  );
+  assert.equal(
+    claimSupportedByQuote(
+      'The transit depth decreased to 1.2 percent.',
+      'The transit depth did not decrease to 1.2 percent.',
+    ),
+    false,
+  );
+  assert.equal(
+    claimSupportedByQuote(claim, 'The transit depth increased to 1.2 percent.'),
+    true,
+  );
+  assert.equal(
+    claimSupportedByQuote(
+      'The transit depth increased to 1.2 percent.',
+      'The transit depth did not decrease to 1.2 percent.',
+    ),
+    true,
+  );
+});

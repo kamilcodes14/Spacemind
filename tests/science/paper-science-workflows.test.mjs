@@ -10,6 +10,7 @@ import {
   buildExtractionFromResearchResult,
   CLAIM_SOURCE,
   claimSourceNotice,
+  researchSummaryDisplay,
 } from '../../frontend/paper-science-workflows.js';
 import {
   validateExtraction,
@@ -261,6 +262,93 @@ test('PDF-text fallback filters running headers and low-information fragments', 
   assert.ok(texts.every((value) => !/Synthetic test paper|Page [123] [35]?$/.test(value)));
   const citedPages = new Set(report.findings.flatMap((item) => item.evidence.map((ev) => ev.page_number)));
   assert.deepEqual([...citedPages].sort(), [1, 2, 3]);
+});
+
+test('research summary is shown only when every verification signal passes', () => {
+  const quote = 'We find a transit depth of 1.2 percent using Kepler photometry.';
+  const verified = researchSummaryDisplay({
+    answer: 'The transit depth is 1.2 percent [1].',
+    confident: true,
+    verification_complete: true,
+    warnings: [
+      'Selected paper excerpts are used; this may not cover every page.',
+    ],
+    claim_checks: [
+      {
+        status: 'supported',
+        claim: 'The transit depth is 1.2 percent.',
+        evidence: [{ citation: 1, quote }],
+      },
+    ],
+    citations: [
+      {
+        page: 1,
+        title: 'Demo paper',
+        supporting_passages: [{ quote }],
+      },
+    ],
+  });
+  assert.equal(verified.summary, 'The transit depth is 1.2 percent [1].');
+  assert.match(verified.status, /not independent scientific verification/);
+  assert.equal(verified.warnings.length, 1);
+  assert.deepEqual(verified.citations[0].passages, [quote]);
+  assert.equal(verified.claimChecks[0].status, 'supported');
+
+  const unsupported = researchSummaryDisplay({
+    answer: 'The transit depth is 1.2 percent [1].',
+    confident: false,
+    verification_complete: true,
+    warnings: ['Some factual statements are unsupported.'],
+    claim_checks: [{ status: 'unsupported', claim: 'The transit depth is 1.2 percent.' }],
+    citations: [],
+  });
+  assert.equal(unsupported.summary, null);
+  assert.match(unsupported.status, /unsupported/);
+  assert.deepEqual(unsupported.warnings, [
+    'Some factual statements are unsupported.',
+  ]);
+
+  const contradictoryWarning = researchSummaryDisplay({
+    answer: 'The transit depth is 1.2 percent [1].',
+    confident: true,
+    verification_complete: true,
+    warnings: ['Some details could not be verified.'],
+    claim_checks: [
+      {
+        status: 'supported',
+        claim: 'The transit depth is 1.2 percent.',
+        evidence: [{ citation: 1, quote }],
+      },
+    ],
+    citations: [{ page: 1, title: 'Demo paper', supporting_quotes: [quote] }],
+  });
+  assert.equal(contradictoryWarning.summary, null);
+
+  const malformed = researchSummaryDisplay({
+    answer: 'Unverified answer [1].',
+    confident: true,
+    verification_complete: true,
+    claim_checks: [{ claim: 'Claim without a status.' }],
+    citations: [],
+  });
+  assert.equal(malformed.summary, null);
+  assert.equal(malformed.claimChecks[0].status, 'malformed');
+
+  const incompleteEvidence = researchSummaryDisplay({
+    answer: 'The transit depth is 1.2 percent [1].',
+    confident: true,
+    verification_complete: true,
+    warnings: [],
+    claim_checks: [
+      {
+        status: 'supported',
+        claim: 'The transit depth is 1.2 percent.',
+        evidence: [{ citation: 1, quote }, null],
+      },
+    ],
+    citations: [{ page: 1, title: 'Demo paper', supporting_quotes: [quote] }],
+  });
+  assert.equal(incompleteEvidence.summary, null);
 });
 
 test('quote matching rejects clipped partial quotations', () => {

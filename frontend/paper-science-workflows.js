@@ -116,6 +116,173 @@ function renderIntelligenceReport(host, report, extra = {}) {
   }
 }
 
+export function researchSummaryDisplay(result) {
+  const rawChecks = Array.isArray(result?.claim_checks)
+    ? result.claim_checks
+    : [];
+  const warnings = Array.isArray(result?.warnings)
+    ? result.warnings.filter((warning) => typeof warning === 'string')
+    : [];
+  const warningsValid =
+    result?.warnings == null ||
+    (Array.isArray(result.warnings) &&
+      result.warnings.every((warning) => typeof warning === 'string'));
+  const supportWarnings = warnings.filter((warning) =>
+    /\b(?:unsupported|not supported|unverified|not verified|could not be verified|could not verify|verification failed|insufficient evidence)\b/i.test(
+      warning,
+    ),
+  );
+  const citations = Array.isArray(result?.citations)
+    ? result.citations.map((source, index) => ({
+        number: index + 1,
+        page: typeof source?.page === 'number' ? source.page : null,
+        title: typeof source?.title === 'string' ? source.title : '',
+        snippet: typeof source?.snippet === 'string' ? source.snippet : '',
+        passages: [
+          ...(Array.isArray(source?.supporting_quotes)
+            ? source.supporting_quotes
+            : []),
+          ...(Array.isArray(source?.supporting_passages)
+            ? source.supporting_passages.map((passage) => passage?.quote)
+            : []),
+        ].filter(
+          (quote, index, all) =>
+            typeof quote === 'string' && all.indexOf(quote) === index,
+        ),
+      }))
+    : [];
+  const checks = rawChecks.map((claim) => {
+    const text =
+      typeof claim?.claim === 'string'
+        ? claim.claim
+        : typeof claim?.text === 'string'
+          ? claim.text
+          : '';
+    const rawEvidence = Array.isArray(claim?.evidence) ? claim.evidence : [];
+    const evidence = rawEvidence.filter(
+      (item) => item && typeof item === 'object',
+    );
+    const evidenceValid =
+      evidence.length > 0 &&
+      evidence.length === rawEvidence.length &&
+      evidence.every(
+        (item) =>
+          typeof item.quote === 'string' &&
+          item.quote.trim().length > 0 &&
+          Number.isInteger(item.citation) &&
+          item.citation > 0 &&
+          item.citation <= citations.length,
+      );
+    return {
+      status: ['supported', 'partial', 'unsupported'].includes(claim?.status)
+        ? claim.status
+        : 'malformed',
+      claim: text,
+      evidence,
+      wellFormed: Boolean(text.trim()) && evidenceValid,
+    };
+  });
+  const answer = typeof result?.answer === 'string' ? result.answer : '';
+  const answerCitationsValid = [...answer.matchAll(/\[(\d+)\]/g)].every(
+    (match) => Number(match[1]) > 0 && Number(match[1]) <= citations.length,
+  );
+  const citationsValid =
+    result?.citations == null ||
+    (Array.isArray(result.citations) &&
+      result.citations.every((source) => source && typeof source === 'object'));
+  const verified =
+    answer.trim().length > 0 &&
+    result.confident === true &&
+    result.verification_complete === true &&
+    checks.length > 0 &&
+    checks.every((claim) => claim.status === 'supported' && claim.wellFormed) &&
+    supportWarnings.length === 0 &&
+    warningsValid &&
+    citationsValid &&
+    answerCitationsValid;
+  const statuses = [...new Set(checks.map((claim) => claim.status))];
+  return {
+    summary: verified ? answer : null,
+    status: verified
+      ? 'All claims passed automated citation checks; review any warnings. This is not independent scientific verification.'
+      : `Summary withheld · confidence=${result?.confident === true} · verification=${result?.verification_complete === true ? 'complete' : 'incomplete'} · claim checks=${statuses.length ? statuses.join(', ') : 'missing or malformed'}.`,
+    warnings,
+    claimChecks: checks,
+    citations,
+  };
+}
+
+function citationAnchorId(scope, number) {
+  return `${scope}-citation-${number}`;
+}
+
+function renderResearchVerification(host, result, scope) {
+  const view = researchSummaryDisplay(result);
+  host.append(el('h4', 'Research response verification'));
+  host.append(el('p', view.status, 'notice'));
+  for (const warning of view.warnings) host.append(el('p', warning, 'notice'));
+
+  if (view.summary) {
+    host.append(el('h4', 'Research summary (prose)'));
+    const summary = el('p');
+    let cursor = 0;
+    for (const match of view.summary.matchAll(/\[(\d+)\]/g)) {
+      summary.append(
+        document.createTextNode(view.summary.slice(cursor, match.index)),
+      );
+      const citation = Number(match[1]);
+      const link = el('a', match[0]);
+      link.href = `#${citationAnchorId(scope, citation)}`;
+      if (!view.citations.some((source) => source.number === citation)) {
+        link.removeAttribute('href');
+      }
+      summary.append(link);
+      cursor = match.index + match[0].length;
+    }
+    summary.append(document.createTextNode(view.summary.slice(cursor)));
+    host.append(summary);
+  }
+
+  if (view.claimChecks.length) {
+    host.append(el('h4', 'Claim checks'));
+    for (const claim of view.claimChecks) {
+      const card = el('article', null, 'resource-card');
+      card.append(
+        el('p', `${claim.status}: ${claim.claim || 'Claim text unavailable.'}`),
+      );
+      for (const evidence of claim.evidence) {
+        const quote = typeof evidence.quote === 'string' ? evidence.quote : '';
+        const citation =
+          Number.isInteger(evidence.citation) && evidence.citation > 0
+            ? ` [${evidence.citation}]`
+            : '';
+        if (quote)
+          card.append(el('p', `“${quote}”${citation}`, 'science-note'));
+      }
+      host.append(card);
+    }
+  }
+
+  if (view.citations.length) {
+    host.append(el('h4', 'Citation sources'));
+    for (const source of view.citations) {
+      const card = el('article', null, 'resource-card');
+      card.id = citationAnchorId(scope, source.number);
+      card.append(
+        el(
+          'p',
+          `[${source.number}] ${source.title || 'Source'}${source.page ? ` · p.${source.page}` : ''}`,
+        ),
+      );
+      if (source.snippet) card.append(el('p', source.snippet, 'science-note'));
+      for (const passage of source.passages) {
+        card.append(el('p', `“${passage}”`, 'science-note'));
+      }
+      host.append(card);
+    }
+  }
+}
+
 function renderGapReport(host, report) {
   host.append(el('h3', 'Research gap candidates · ' + report.topic));
   const cov = report.coverage_assessment || {};
@@ -555,7 +722,7 @@ export async function runIntelligenceOnSelection(selectedIds) {
         const report = validateExtraction(payload, paper.pages);
         records.push({
           report,
-          summary: result?.answer || '',
+          researchResult: result,
           claimSource,
           askError: askError ? String(askError.message || askError) : null,
         });
@@ -565,7 +732,10 @@ export async function runIntelligenceOnSelection(selectedIds) {
       body.append(
         el('p', `Explanation style: ${explanationStyle}.`, 'science-note'),
       );
-      for (const { report, summary, claimSource, askError } of records) {
+      for (const [
+        index,
+        { report, researchResult, claimSource, askError },
+      ] of records.entries()) {
         if (askError) {
           body.append(
             el(
@@ -575,7 +745,8 @@ export async function runIntelligenceOnSelection(selectedIds) {
             ),
           );
         }
-        renderIntelligenceReport(body, report, { summary, claimSource });
+        renderResearchVerification(body, researchResult, `paper-${index + 1}`);
+        renderIntelligenceReport(body, report, { claimSource });
       }
       if (records.length >= 2) {
         const cmp = comparePapers(records.map((r) => r.report));
