@@ -124,9 +124,8 @@ export function researchSummaryDisplay(result) {
     ? result.warnings.filter((warning) => typeof warning === 'string')
     : [];
   const warningsValid =
-    result?.warnings == null ||
-    (Array.isArray(result.warnings) &&
-      result.warnings.every((warning) => typeof warning === 'string'));
+    Array.isArray(result?.warnings) &&
+    result.warnings.every((warning) => typeof warning === 'string');
   const supportWarnings = warnings.filter((warning) =>
     /\b(?:unsupported|not supported|unverified|not verified|could not be verified|could not verify|verification failed|insufficient evidence)\b/i.test(
       warning,
@@ -171,7 +170,8 @@ export function researchSummaryDisplay(result) {
           item.quote.trim().length > 0 &&
           Number.isInteger(item.citation) &&
           item.citation > 0 &&
-          item.citation <= citations.length,
+          item.citation <= citations.length &&
+          citations[item.citation - 1].passages.includes(item.quote),
       );
     return {
       status: ['supported', 'partial', 'unsupported'].includes(claim?.status)

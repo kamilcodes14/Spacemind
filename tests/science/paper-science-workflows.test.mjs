@@ -324,15 +324,59 @@ test('research summary is shown only when every verification signal passes', () 
   });
   assert.equal(contradictoryWarning.summary, null);
 
+  const mismatchedCitationPassage = researchSummaryDisplay({
+    answer: 'The transit depth is 1.2 percent [1].',
+    confident: true,
+    verification_complete: true,
+    warnings: [],
+    claim_checks: [
+      {
+        status: 'supported',
+        claim: 'The transit depth is 1.2 percent.',
+        evidence: [{ citation: 1, quote }],
+      },
+    ],
+    citations: [
+      {
+        page: 1,
+        title: 'Demo paper',
+        supporting_quotes: ['A different passage from the source.'],
+      },
+    ],
+  });
+  assert.equal(mismatchedCitationPassage.summary, null);
+
   const malformed = researchSummaryDisplay({
     answer: 'Unverified answer [1].',
     confident: true,
     verification_complete: true,
+    warnings: [],
     claim_checks: [{ claim: 'Claim without a status.' }],
     citations: [],
   });
   assert.equal(malformed.summary, null);
   assert.equal(malformed.claimChecks[0].status, 'malformed');
+
+  const missingWarnings = researchSummaryDisplay({
+    answer: 'The transit depth is 1.2 percent [1].',
+    confident: true,
+    verification_complete: true,
+    claim_checks: [
+      {
+        status: 'supported',
+        claim: 'The transit depth is 1.2 percent.',
+        evidence: [{ citation: 1, quote }],
+      },
+    ],
+    citations: [
+      {
+        page: 1,
+        title: 'Demo paper',
+        supporting_quotes: [quote],
+      },
+    ],
+  });
+  assert.equal(missingWarnings.summary, null);
 
   const incompleteEvidence = researchSummaryDisplay({
     answer: 'The transit depth is 1.2 percent [1].',
