@@ -63,6 +63,15 @@ jobs:
             echo "NOAA Kp feed HTTPS or JSON response: failed."
             failures=1
           fi
+          if curl --fail --silent --show-error --max-time 30 \
+            --output "$RUNNER_TEMP/nasa-horizons.json" \
+            'https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=%27499%27&CENTER=%27500@10%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27VECTORS%27&TLIST=%272026-12-22%2018:00%27&TLIST_TYPE=%27CAL%27&OUT_UNITS=%27KM-S%27&CSV_FORMAT=%27YES%27' &&
+            jq -e '.result | type == "string" and length > 100' "$RUNNER_TEMP/nasa-horizons.json" >/dev/null; then
+            echo "NASA/JPL Horizons HTTPS and JSON response: passed."
+          else
+            echo "NASA/JPL Horizons HTTPS or JSON response: failed."
+            failures=1
+          fi
           exit "$failures"
 
       - name: Authenticate, verify staging access, and link only staging
@@ -140,11 +149,16 @@ jobs:
           rm -f "$secret_file"
           npx --yes supabase@3.7.0 secrets list --remote="$STAGING_PROJECT_REF" \
             --output-format json > "$RUNNER_TEMP/staging-secrets.json"
-          jq -e '
+          jq -r '
             if type == "array" then
-              all(.[]; (.name // .Name // .SECRET_NAME) != null)
-            else true end
-          ' "$RUNNER_TEMP/staging-secrets.json" >/dev/null
+              .[] | (.name // .Name // .SECRET_NAME // empty)
+            elif type == "object" then
+              (.secrets // [] | .[] | (.name // .Name // .SECRET_NAME // empty))
+            else empty
+            end
+          ' "$RUNNER_TEMP/staging-secrets.json" |
+            sort -u |
+            sed 's/^/Staging Edge Function secret name: /'
           echo "Staging Edge Function secrets configured; secret values were not printed."
 
       - name: Deploy staging Edge Functions
@@ -228,17 +242,10 @@ jobs:
           echo "Live NOAA weather and NASA/JPL Horizons staging calls: passed."
 
       - name: Run live research citation test
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
         shell: bash
         run: |
           set -euo pipefail
           access_token="$(awk -F= '/^STAGING_TEST_ACCESS_TOKEN=/{sub(/^[^=]*=/,"");print}' "$RUNNER_TEMP/staging-test.env")"
-          if [[ -z "${GROQ_API_KEY:-}" || -z "${TAVILY_API_KEY:-}" ]]; then
-            echo "Live research test requires GROQ_API_KEY and TAVILY_API_KEY repository secrets."
-            exit 78
-          fi
           chat_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
           chat_status="$(curl --silent --show-error --max-time 30 \
             -H "apikey: $STAGING_PUBLISHABLE_KEY" \
