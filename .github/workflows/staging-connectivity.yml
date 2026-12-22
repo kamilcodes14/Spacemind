@@ -171,6 +171,11 @@ jobs:
             --output "$RUNNER_TEMP/signup.json" --write-out '%{http_code}' \
             "$STAGING_URL/auth/v1/signup")"
           echo "Staging signup HTTP status: $signup_status"
+          if [[ -f "$RUNNER_TEMP/signup.json" ]]; then
+            jq -r '[.code,.error_code,.msg,.message] | map(select(. != null)) | join(": ")' "$RUNNER_TEMP/signup.json" |
+              sed -n '1p' |
+              sed 's/ey[A-Za-z0-9_.-]*/<redacted>/g'
+          fi
           test "$signup_status" = "200"
           signin_status="$(curl --silent --show-error --max-time 30 \
             -H "apikey: $STAGING_PUBLISHABLE_KEY" \
