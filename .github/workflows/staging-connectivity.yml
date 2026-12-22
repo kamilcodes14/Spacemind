@@ -170,6 +170,7 @@ jobs:
             -d "{\"email\":\"$test_email\",\"password\":\"$test_password\"}" \
             --output "$RUNNER_TEMP/signup.json" --write-out '%{http_code}' \
             "$STAGING_URL/auth/v1/signup")"
+          echo "Staging signup HTTP status: $signup_status"
           test "$signup_status" = "200"
           signin_status="$(curl --silent --show-error --max-time 30 \
             -H "apikey: $STAGING_PUBLISHABLE_KEY" \
@@ -177,6 +178,7 @@ jobs:
             -d "{\"email\":\"$test_email\",\"password\":\"$test_password\"}" \
             --output "$RUNNER_TEMP/signin.json" --write-out '%{http_code}' \
             "$STAGING_URL/auth/v1/token?grant_type=password")"
+          echo "Staging password sign-in HTTP status: $signin_status"
           test "$signin_status" = "200"
           access_token="$(jq -er '.access_token' "$RUNNER_TEMP/signin.json")"
           test -n "$access_token"
