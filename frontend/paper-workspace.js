@@ -1,5 +1,10 @@
+import {
+  runIntelligenceOnSelection,
+  runGapFinderOnSelection,
+} from './paper-science-workflows.js';
 import { mountProjects, chooseProjectForExecution } from './projects.js';
 import { extractPaperPDF } from './pdf-extract.js';
+import { createWorker } from 'tesseract.js';
 import { getDocument, GlobalWorkerOptions, version } from 'pdfjs-dist';
 GlobalWorkerOptions.workerSrc = '/assets/pdf.worker.mjs';
 const el = (tag, text, cls) => {
@@ -43,7 +48,21 @@ function link(url, title) {
   }
 }
 export const extractPDF = (file, options = {}) =>
-  extractPaperPDF(file, { ...options, getDocument, parserVersion: version });
+  extractPaperPDF(file, {
+    ...options,
+    getDocument,
+    parserVersion: version,
+    createOCRWorker:
+      options.createOCRWorker ??
+      (({ onProgress } = {}) =>
+        createWorker('eng', 1, {
+          workerPath: '/assets/tesseract/worker.min.js',
+          langPath: '/assets/tesseract/lang',
+          corePath: '/assets/tesseract/core',
+          gzip: true,
+          logger: (details) => onProgress?.(details),
+        })),
+  });
 function selectedNotice() {
   const n = document.getElementById('paperSelection');
   if (n)
@@ -254,11 +273,17 @@ async function viewPaper(id) {
     const p = await request('/papers/' + id);
     if (!d.dialog.open) return;
     d.body.replaceChildren();
+    const ocrPages = p.metadata?.ocr?.pages;
+    const ocrNotice = Array.isArray(ocrPages)
+      ? ocrPages.length
+        ? `Local English OCR was applied to pages ${ocrPages.join(', ')}; verify equations, symbols, tables, and numbers against the original.`
+        : 'No pages were recorded as OCR-processed.'
+      : 'OCR provenance is not recorded for this saved source; scanned content may be missing.';
     d.body.append(
       el('h3', p.title),
       el(
         'p',
-        'Extracted text may lose mathematical symbols, reading order and table columns. Compare it with the original PDF before citing.',
+        `Extracted text preserves available symbols and some column spacing, but equations, table structure and reading order may still be ambiguous. ${ocrNotice} Check the original PDF before citing.`,
         'notice',
       ),
     );
@@ -368,9 +393,17 @@ async function open() {
             const paper = await extractPDF(upload.files[0], {
               signal: uploadController.signal,
               onProgress: (p) => {
-                status.textContent = p.total
-                  ? `Reading page ${p.page} of ${p.total}…`
-                  : 'Reading PDF…';
+                status.textContent =
+                  p.stage === 'ocr'
+                    ? `Recognizing scanned content on page ${p.page} of ${p.total}…${
+                        p.status === 'recognizing text' &&
+                        Number.isFinite(p.progress)
+                          ? ` ${Math.round(p.progress * 100)}%`
+                          : ''
+                      }`
+                    : p.total
+                      ? `Reading page ${p.page} of ${p.total}…`
+                      : 'Reading PDF…';
                 if (p.total) {
                   progress.max = p.total;
                   progress.value = p.page;
@@ -407,7 +440,7 @@ async function open() {
           upload,
           el(
             'p',
-            'PDF text is saved privately to your account. Up to 20 MB / 100 pages; scanned pages need OCR. Check equations and table layout against the original.',
+            'PDF text is saved privately to your account. Up to 20 MB / 100 pages; image-dominant pages are OCR-processed locally in your browser. OCR may misread equations, symbols, tables, and numbers. Spatial gaps may preserve columns as tabs, but check extracted content and layout against the original.',
             'science-note',
           ),
           status,
@@ -473,6 +506,12 @@ async function open() {
             selectedNotice();
             show('papers');
           }),
+          button('Evidence-checked intelligence', () =>
+            runIntelligenceOnSelection([...state.selected]),
+          ),
+          button('Research gap finder', () =>
+            runGapFinderOnSelection([...state.selected]),
+          ),
         );
         const list = el('div');
         content.append(list);

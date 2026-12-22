@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { build } from 'esbuild';
 import puppeteer from 'puppeteer-core';
 import { startServers } from './server.mjs';
 import { recipe } from '../../frontend/science/recipes.js';
@@ -62,9 +63,17 @@ execFileSync(
   ],
   { stdio: 'ignore' },
 );
+await build({
+  entryPoints: [path.join(root, 'tests/browser/pdf-extract.entry.mjs')],
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: 'es2022',
+  outfile: path.join(dist, 'assets/pdf-extract.test.js'),
+});
 fs.writeFileSync(
   path.join(dist, 'test.html'),
-  '<!doctype html><meta charset=utf-8><link rel=stylesheet href=/assets/science.css><body><main id=host></main><script src=/assets/science.js></script>',
+  '<!doctype html><meta charset=utf-8><link rel=stylesheet href=/assets/science.css><body><main id=host></main><script src=/assets/science.js></script><script src=/assets/pdf-extract.test.js></script>',
 );
 const { app, cdn, appPort, cdnPort } = await startServers({
   dist,
@@ -339,6 +348,63 @@ await scenario(
     );
     await page.waitForSelector(
       '#host canvas[aria-label="Interactive orbit view"]',
+    );
+    await page.close();
+  },
+);
+
+await scenario(
+  'Text-based PDFs preserve extracted text and page provenance',
+  async () => {
+    const page = await fresh();
+    const bytes = fs.readFileSync(path.join(fixtures, 'text.pdf'));
+    const result = await page.evaluate(
+      async (data) => {
+        const pdf = await window.SpaceMindPDFExtract(
+          new File([new Uint8Array(data)], 'text.pdf', {
+            type: 'application/pdf',
+          }),
+        );
+        return { pages: pdf.pages, metadata: pdf.metadata };
+      },
+      [...bytes],
+    );
+    assert.equal(result.metadata.page_count, 1);
+    assert.equal(result.pages[0].page, 1);
+    assert.match(
+      result.pages[0].text,
+      /Orbital period: 92\.56 minutes from a measured repeated transit signal\./,
+    );
+    assert.deepEqual(result.metadata.ocr.pages, []);
+    await page.close();
+  },
+);
+
+await scenario(
+  'Scanned PDFs run the real local OCR worker and preserve page provenance',
+  async () => {
+    const page = await fresh();
+    const bytes = fs.readFileSync(path.join(fixtures, 'scanned.pdf'));
+    const result = await page.evaluate(
+      async (data) => {
+        const progress = [];
+        const pdf = await window.SpaceMindPDFExtract(
+          new File([new Uint8Array(data)], 'scanned.pdf', {
+            type: 'application/pdf',
+          }),
+          { onProgress: (item) => progress.push(item) },
+        );
+        return { pages: pdf.pages, metadata: pdf.metadata, progress };
+      },
+      [...bytes],
+    );
+    assert.equal(result.metadata.page_count, 1);
+    assert.equal(result.pages[0].page, 1);
+    assert.match(result.pages[0].text, /Orbital period:\s*92\.56 minutes/i);
+    assert.deepEqual(result.metadata.ocr.pages, [1]);
+    assert.equal(result.metadata.ocr.processed_locally, true);
+    assert(
+      result.progress.some((item) => item.stage === 'ocr' && item.page === 1),
     );
     await page.close();
   },
@@ -649,6 +715,7 @@ await Promise.all([
   new Promise((resolve) => cdn.close(resolve)),
 ]);
 fs.rmSync(path.join(dist, 'test.html'), { force: true });
+fs.rmSync(path.join(dist, 'assets/pdf-extract.test.js'), { force: true });
 fs.rmSync(tmp, { recursive: true, force: true });
 
 let failed = 0;

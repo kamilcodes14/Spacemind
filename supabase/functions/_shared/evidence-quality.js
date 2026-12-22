@@ -14,6 +14,24 @@ const norm = (s) =>
     .replace(/[^\p{L}\p{N}.+\- ]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+const INSTITUTIONAL_DOMAINS = [
+  'nasa.gov',
+  'noaa.gov',
+  'usgs.gov',
+  'nist.gov',
+  'esa.int',
+  'eso.org',
+];
+function isInstitutionalDomain(url) {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return INSTITUTIONAL_DOMAINS.some(
+      (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+    );
+  } catch {
+    return false;
+  }
+}
 /**
  * Strip an arXiv prefix/version and lowercase an identifier without validating it.
  * @param {unknown} id - Identifier to normalize.
@@ -96,7 +114,9 @@ export function classifySource(s) {
     return {
       evidence_kind: 'web',
       publication_status: 'web_page',
-      evidence_label: 'Web source (publication status unverified)',
+      evidence_label: isInstitutionalDomain(s.url)
+        ? 'Government or institutional domain (peer-review status unverified)'
+        : 'Web source (publication status unverified)',
     };
   if (o === 'execution_output' || o === 'spacemind-tool-v1')
     return {
@@ -323,49 +343,103 @@ export function supportLink(source, quote) {
     result.text_fragment_url = `${url}#:~:text=${escFrag(words.slice(0, 8).join(' '))}`;
   return result;
 }
-// Numbers in a claim must appear in its cited text; otherwise "supported" is downgraded.
+/**
+ * Extract numeric tokens for document grounding.
+ * Normalizes thousands separators (4,000 → 4000), unicode minus, and scientific
+ * notation. Citation markers [n] are ignored. Percent signs and units are not
+ * required for a match: 1.20% and "1.20 percent" both yield 1.2.
+ * Does not rewrite values across unit systems (50% is not equated to 0.5).
+ */
 const numTokens = (s) =>
   [
-    ...String(s)
+    ...String(s ?? '')
       .replace(/\[\d+\]/g, ' ')
       .replace(/(\d),(?=\d{3}\b)/g, '$1')
-      .replace(/\u2212/g, '-')
+      .replace(/[\u2212\u2013\u2014]/g, '-')
       .matchAll(
         /(?<![\w.])[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])/g,
       ),
   ].map((m) => Number(m[0]));
+
+/** Extract numeric tokens from text for document grounding. */
+export function extractNumericTokens(text) {
+  return numTokens(text);
+}
+
+/** Numbers present in claimText that do not appear in evidenceText. */
+export function missingNumbersInEvidence(claimText, evidenceText) {
+  const available = new Set(numTokens(evidenceText));
+  return [...new Set(numTokens(claimText).filter((n) => !available.has(n)))];
+}
+
+/** True only when every numeric token in the claim appears in the evidence text. */
+export function numbersSupportedByEvidence(claimText, evidenceText) {
+  return missingNumbersInEvidence(claimText, evidenceText).length === 0;
+}
+
 /**
- * Downgrade supported claims when a numeric token is absent from cited snippets.
- * Exact numeric presence does not check units, meaning or catalogue agreement.
- * @param {Object[]} claims - Claims with text, status and one-based citations.
- * @param {Object[]} sources - Sources in citation-number order, with snippets.
- * @returns {Object[]} Copied claims with support_basis and any downgrade/reason.
+ * Numbers in an answer that appear in no supplied document excerpt or quote.
+ * Used in document-only mode to force confident=false without rewriting prose.
  */
-export function guardClaimNumbers(claims, sources) {
+export function ungroundedAnswerNumbers(answer, sources) {
+  const corpus = (Array.isArray(sources) ? sources : [])
+    .map((s) => {
+      const quotes = Array.isArray(s.supporting_quotes)
+        ? s.supporting_quotes.join(' ')
+        : '';
+      return `${s.snippet || ''} ${quotes}`;
+    })
+    .join(' ');
+  return missingNumbersInEvidence(answer || '', corpus);
+}
+
+/**
+ * Build the evidence text used to ground a claim's numbers.
+ * Prefer the claim's own supporting quotes (passage-level) when present;
+ * otherwise fall back to the cited source snippets.
+ */
+function claimEvidenceText(claim, sources) {
+  const quotes = (Array.isArray(claim.evidence) ? claim.evidence : [])
+    .map((e) => (e && typeof e.quote === 'string' ? e.quote : ''))
+    .filter(Boolean)
+    .join(' ');
+  if (quotes.trim()) return quotes;
+  return String(
+    (claim.citations || [])
+      .filter((n) => sources[n - 1])
+      .map((n) => sources[n - 1].snippet || '')
+      .join(' '),
+  );
+}
+
+/**
+ * Downgrade claims when a numeric token is absent from the supporting passage.
+ * In document-only mode (strictDocument), missing numbers become "unsupported"
+ * so inventing sample sizes (e.g. 4000 vs 50) cannot remain "supported".
+ * Exact numeric presence does not prove units or scientific meaning match.
+ */
+export function guardClaimNumbers(claims, sources, { strictDocument = false } = {}) {
   return claims.map((c) => {
-    const evidence = String(
-      c.citations
-        .filter((n) => sources[n - 1])
-        .map((n) => sources[n - 1].snippet || '')
-        .join(' '),
-    ).replace(/(\d),(?=\d{3}\b)/g, '$1');
-    const available = new Set(numTokens(evidence));
-    const missing = [
-      ...new Set(numTokens(c.text).filter((n) => !available.has(n))),
-    ];
-    if (c.status === 'supported' && missing.length)
+    const evidence = claimEvidenceText(c, sources);
+    const missing = missingNumbersInEvidence(c.text, evidence);
+    if (
+      missing.length &&
+      (c.status === 'supported' || c.status === 'partial')
+    ) {
       return {
         ...c,
-        status: 'partial',
+        status: strictDocument ? 'unsupported' : 'partial',
         support_basis: 'numeric_guard',
-        reason: `Not every number is in the cited excerpt: ${missing.slice(0, 4).join(', ')}.`,
+        reason: `Number(s) not found in the cited excerpt: ${missing.slice(0, 6).join(', ')}. Document-derived values must match the source text.`,
       };
+    }
     return {
       ...c,
       support_basis:
-        c.status === 'unverified'
+        c.support_basis ||
+        (c.status === 'unverified'
           ? 'not_checked'
-          : 'model_verifier_with_exact_quote',
+          : 'model_verifier_with_exact_quote'),
     };
   });
 }

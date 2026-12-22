@@ -2,7 +2,7 @@
 
 **An AI-assisted astronomy and scientific research workspace.** SpaceMind combines cited research, paper and project organization, reproducible Python workflows, deterministic orbital calculations, and live astronomy data in one browser-based application.
 
-> **Project status — 22 December 2026:** The features listed under **Available on `main`** are present in the default branch. Work listed under **Not yet included in `main`** is deliberately kept separate so visitors can distinguish shipped functionality from pending changes. SpaceMind is active research software; it is not presented as a peer-reviewed scientific instrument or a guarantee of correct AI answers.
+> **Project status — 22 December 2026:** SpaceMind is active research software; it is not presented as a peer-reviewed scientific instrument or a guarantee of correct AI answers. The feature list, related work, and limitations below distinguish shipped functionality from independent scientific validation.
 
 - **Repository:** [kamilcodes14/Spacemind](https://github.com/kamilcodes14/Spacemind)
 - **Hosted application:** [spacemind-frontend.vercel.app](https://spacemind-frontend.vercel.app)
@@ -19,6 +19,9 @@
 - Source links and excerpts, evidence warnings, follow-up prompts, copy, and retry controls.
 - Web research through Tavily; paper retrieval through the imported paper corpus, with optional Semantic Scholar results.
 - Project and paper workspace foundations for organizing research material.
+- Claim-level checks connect factual statements to cited source passages and flag unsupported claims; these checks are heuristic, not independent scientific validation.
+- Paper-library intelligence and research-gap workflows grounded in selected papers.
+- PDF text extraction with local OCR for image-based pages, page provenance, and explicit warnings to verify equations, tables, and numbers.
 
 ### Scientific chat calculations
 Supported operations are computed by deterministic backend code after the model selects a tool and supplies validated inputs. The model-generated number is not used as the calculation result.
@@ -114,7 +117,7 @@ For local development, use the example environment files and the [Supabase setup
 | `npm run check` | JavaScript syntax checks for key application and backend files |
 | `npm test` | Node regression tests for Supabase, science, and evaluation utilities |
 | `npm run test:db` | Database behavior and row-level-security tests using the local test database |
-| `npm run test:browser` | Browser Mission Lab scenarios |
+| `npm run test:browser` | Real-browser Mission Lab, scientific dataset, and PDF/OCR scenarios |
 | `python -m unittest discover -s tests -p 'test_science_datasets.py' -v` | Python dataset inspection tests |
 
 Python science tests can be run with the dependencies in `requirements-science.txt`.
@@ -130,12 +133,9 @@ The Mission Lab repair merged as [PR #45](https://github.com/kamilcodes14/Spacem
 
 These results describe the tested commit and its covered paths. They do not prove every provider integration, every browser/device combination, or the scientific correctness of arbitrary AI-generated research. Automated provider tests commonly use mocked responses; live behavior also depends on valid provider credentials and upstream service availability.
 
-## Not yet included in `main`
+## Related work and limitations
 
-The following work must not be mistaken for shipped functionality:
-
-- [PR #40 — Paper intelligence, research-gap workflows, and scanned-PDF OCR](https://github.com/kamilcodes14/Spacemind/pull/40) is still a **draft and unmerged**. Its branch contains additional Paper Library intelligence and locally packaged OCR work. Until merged and validated on the default branch, those additions are not part of the release described here.
-- [PR #48 — Claim-level scientific evidence verification](https://github.com/kamilcodes14/Spacemind/pull/48) was **closed without being merged**. Its stronger sentence-by-sentence evidence checks are not included in `main`.
+- [PR #48 — Claim-level scientific evidence verification](https://github.com/kamilcodes14/Spacemind/pull/48) was closed without being merged. The claim-level checks described above are in PR #40 and remain heuristic, not independent scientific validation.
 - Other open pull requests may contain additional work. Their presence does not mean that their changes are available in the default branch.
 
 ## Known limitations and responsible use
@@ -145,7 +145,7 @@ The following work must not be mistaken for shipped functionality:
 - Deterministic calculations are limited to documented models, constants, input ranges, and assumptions. They are not full mission-design, n-body, or operational trajectory tools.
 - Pyodide workflows are bounded by browser memory, execution time, supported packages, and available network access.
 - NASA, NOAA, JPL, MAST, PDS, and launch feeds can be delayed, unavailable, partial, or subject to their own coverage and licensing constraints.
-- Scanned-document OCR and the newer research-gap/paper-intelligence additions are not claimed as shipped on `main` while PR #40 remains unmerged.
+- Scanned-document OCR can misread equations, symbols, tables, and numbers; verify extracted content against the original.
 - The project is not a substitute for peer review, expert scientific judgment, or independent reproduction of consequential results.
 
 ## Project documentation
