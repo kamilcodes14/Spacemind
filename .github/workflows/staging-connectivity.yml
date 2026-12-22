@@ -25,6 +25,7 @@ jobs:
     env:
       STAGING_PROJECT_REF: wjqbudexefxsmapzzdxi
       STAGING_URL: https://wjqbudexefxsmapzzdxi.supabase.co
+      STAGING_PUBLISHABLE_KEY: sb_publishable_vukfBy94ywcdIjiH2k5tFg_M4qnCAp4
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -100,3 +101,158 @@ jobs:
             echo "Connectivity or staging CLI access did not complete successfully."
             exit 1
           fi
+
+      - name: Apply staging migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CI=true npx --yes supabase@3.7.0 link \
+            --project-ref "$STAGING_PROJECT_REF" \
+            --skip-pooler --workdir "$GITHUB_WORKSPACE"
+          npx --yes supabase@3.7.0 db push \
+            --remote="$STAGING_PROJECT_REF" --include-all --yes \
+            --workdir "$GITHUB_WORKSPACE"
+          echo "Staging database migrations applied."
+
+      - name: Configure staging Edge Function secrets
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          secret_file="$RUNNER_TEMP/staging-functions.env"
+          chmod 600 "$secret_file" 2>/dev/null || true
+          {
+            printf 'ALLOWED_ORIGINS=%s\n' "$STAGING_URL"
+            printf 'GROQ_MODEL=openai/gpt-oss-120b\n'
+            if [[ -n "${GROQ_API_KEY:-}" ]]; then printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY"; fi
+            if [[ -n "${TAVILY_API_KEY:-}" ]]; then printf 'TAVILY_API_KEY=%s\n' "$TAVILY_API_KEY"; fi
+            if [[ -n "${SEMANTIC_SCHOLAR_API_KEY:-}" ]]; then printf 'SEMANTIC_SCHOLAR_API_KEY=%s\n' "$SEMANTIC_SCHOLAR_API_KEY"; fi
+            printf 'PAPER_IMPORT_TOKEN=%s\n' "$(openssl rand -hex 32)"
+          } > "$secret_file"
+          CI=true npx --yes supabase@3.7.0 secrets set \
+            --env-file "$secret_file" --remote="$STAGING_PROJECT_REF"
+          rm -f "$secret_file"
+          npx --yes supabase@3.7.0 secrets list --remote="$STAGING_PROJECT_REF" \
+            --output-format json > "$RUNNER_TEMP/staging-secrets.json"
+          jq -e '
+            if type == "array" then
+              all(.[]; (.name // .Name // .SECRET_NAME) != null)
+            else true end
+          ' "$RUNNER_TEMP/staging-secrets.json" >/dev/null
+          echo "Staging Edge Function secrets configured; secret values were not printed."
+
+      - name: Deploy staging Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CI=true npx --yes supabase@3.7.0 functions deploy \
+            account daily-digest embed-paper paper-discovery research space-data \
+            --remote="$STAGING_PROJECT_REF" --use-api --yes
+          echo "Staging Edge Functions deployed."
+
+      - name: Create and verify staging test account
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_password="$(openssl rand -base64 36)"
+          test_email="spacemind-ci-${GITHUB_RUN_ID}-$(openssl rand -hex 6)@example.com"
+          signup_status="$(curl --silent --show-error --max-time 30 \
+            -H "apikey: $STAGING_PUBLISHABLE_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"$test_email\",\"password\":\"$test_password\"}" \
+            --output "$RUNNER_TEMP/signup.json" --write-out '%{http_code}' \
+            "$STAGING_URL/auth/v1/signup")"
+          test "$signup_status" = "200"
+          signin_status="$(curl --silent --show-error --max-time 30 \
+            -H "apikey: $STAGING_PUBLISHABLE_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"$test_email\",\"password\":\"$test_password\"}" \
+            --output "$RUNNER_TEMP/signin.json" --write-out '%{http_code}' \
+            "$STAGING_URL/auth/v1/token?grant_type=password")"
+          test "$signin_status" = "200"
+          access_token="$(jq -er '.access_token' "$RUNNER_TEMP/signin.json")"
+          test -n "$access_token"
+          printf 'STAGING_TEST_ACCESS_TOKEN=%s\n' "$access_token" > "$RUNNER_TEMP/staging-test.env"
+          printf 'STAGING_TEST_EMAIL=%s\n' "$test_email" >> "$RUNNER_TEMP/staging-test.env"
+          printf 'STAGING_TEST_PASSWORD=%s\n' "$test_password" >> "$RUNNER_TEMP/staging-test.env"
+          echo "Staging test account signup and password sign-in: passed."
+
+      - name: Run live NOAA and NASA staging function tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          access_token="$(awk -F= '/^STAGING_TEST_ACCESS_TOKEN=/{sub(/^[^=]*=/,"");print}' "$RUNNER_TEMP/staging-test.env")"
+          chat_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+          chat_status="$(curl --silent --show-error --max-time 30 \
+            -H "apikey: $STAGING_PUBLISHABLE_KEY" \
+            -H "Authorization: Bearer $access_token" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: return=representation" \
+            -d "{\"id\":\"$chat_id\",\"title\":\"Staging validation\"}" \
+            --output "$RUNNER_TEMP/chat.json" --write-out '%{http_code}' \
+            "$STAGING_URL/rest/v1/chats")"
+          test "$chat_status" = "201"
+          weather_status="$(curl --silent --show-error --max-time 60 \
+            -H "apikey: $STAGING_PUBLISHABLE_KEY" \
+            -H "Authorization: Bearer $access_token" \
+            -H "Content-Type: application/json" \
+            -d '{"kind":"weather","params":{}}' \
+            --output "$RUNNER_TEMP/weather.json" --write-out '%{http_code}' \
+            "$STAGING_URL/functions/v1/space-data")"
+          test "$weather_status" = "200"
+          jq -e '.provider and (.latest != null)' "$RUNNER_TEMP/weather.json" >/dev/null
+          horizons_status="$(curl --silent --show-error --max-time 60 \
+            -H "apikey: $STAGING_PUBLISHABLE_KEY" \
+            -H "Authorization: Bearer $access_token" \
+            -H "Content-Type: application/json" \
+            -d '{"kind":"horizons","params":{"target":"499","observer":"10","epoch":"2026-12-22T18:00:00Z"}}' \
+            --output "$RUNNER_TEMP/horizons.json" --write-out '%{http_code}' \
+            "$STAGING_URL/functions/v1/space-data")"
+          test "$horizons_status" = "200"
+          jq -e '.provider and (.rows | length > 0)' "$RUNNER_TEMP/horizons.json" >/dev/null
+          echo "Live NOAA weather and NASA/JPL Horizons staging calls: passed."
+
+      - name: Run live research citation test
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          access_token="$(awk -F= '/^STAGING_TEST_ACCESS_TOKEN=/{sub(/^[^=]*=/,"");print}' "$RUNNER_TEMP/staging-test.env")"
+          if [[ -z "${GROQ_API_KEY:-}" || -z "${TAVILY_API_KEY:-}" ]]; then
+            echo "Live research test requires GROQ_API_KEY and TAVILY_API_KEY repository secrets."
+            exit 78
+          fi
+          chat_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+          chat_status="$(curl --silent --show-error --max-time 30 \
+            -H "apikey: $STAGING_PUBLISHABLE_KEY" \
+            -H "Authorization: Bearer $access_token" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: return=representation" \
+            -d "{\"id\":\"$chat_id\",\"title\":\"Live research validation\"}" \
+            --output "$RUNNER_TEMP/research-chat.json" --write-out '%{http_code}' \
+            "$STAGING_URL/rest/v1/chats")"
+          test "$chat_status" = "201"
+          research_status="$(curl --silent --show-error --max-time 180 \
+            -H "apikey: $STAGING_PUBLISHABLE_KEY" \
+            -H "Authorization: Bearer $access_token" \
+            -H "Content-Type: application/json" \
+            -d "{\"chat_id\":\"$chat_id\",\"question\":\"What evidence supports the James Webb Space Telescope discovery of early galaxies? Cite primary sources.\",\"use_web\":true,\"depth\":\"technical\"}" \
+            --output "$RUNNER_TEMP/research.json" --write-out '%{http_code}' \
+            "$STAGING_URL/functions/v1/research")"
+          test "$research_status" = "200"
+          jq -e '
+            (.answer | type == "string" and length > 100) and
+            (.citations | type == "array" and length > 0) and
+            (.citations | all(.[]; (.url // "" | length) > 0))
+          ' "$RUNNER_TEMP/research.json" >/dev/null
+          echo "Live Groq/Tavily research with citation references: passed."
