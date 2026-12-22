@@ -1,0 +1,102 @@
+name: Staging Supabase and NOAA connectivity
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/staging-connectivity.yml
+
+permissions:
+  contents: read
+
+jobs:
+  verify-staging-access:
+    if: >-
+      github.repository == 'kamilcodes14/Spacemind' &&
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'feat/paper-gap-product-integration') ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/feat/paper-gap-product-integration'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      STAGING_PROJECT_REF: wjqbudexefxsmapzzdxi
+      STAGING_URL: https://wjqbudexefxsmapzzdxi.supabase.co
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify DNS and HTTPS connectivity
+        id: connectivity
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          failures=0
+          if getent ahosts "$STAGING_PROJECT_REF.supabase.co" >/dev/null; then
+            echo "Staging Supabase DNS resolution: passed."
+          else
+            echo "Staging Supabase DNS resolution: failed."
+            failures=1
+          fi
+          supabase_status="$(curl --silent --show-error --max-time 20 \
+            --output /dev/null --write-out '%{http_code}' \
+            "$STAGING_URL/auth/v1/health" 2>/dev/null || true)"
+          if [[ "$supabase_status" != "000" && -n "$supabase_status" ]]; then
+            echo "Staging Supabase HTTPS connection: passed (HTTP $supabase_status)."
+          else
+            echo "Staging Supabase HTTPS connection: failed."
+            failures=1
+          fi
+          if curl --fail --silent --show-error --max-time 30 \
+            --output "$RUNNER_TEMP/noaa-kp.json" \
+            https://services.swpc.noaa.gov/json/planetary_k_index_1m.json &&
+            jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/noaa-kp.json" >/dev/null; then
+            echo "NOAA Kp feed HTTPS and JSON response: passed."
+          else
+            echo "NOAA Kp feed HTTPS or JSON response: failed."
+            failures=1
+          fi
+          exit "$failures"
+
+      - name: Authenticate, verify staging access, and link only staging
+        id: auth
+        shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SUPABASE_ACCESS_TOKEN" ]]; then
+            echo "SUPABASE_ACCESS_TOKEN is unavailable to this workflow."
+            exit 1
+          fi
+          npx --yes supabase@3.7.0 projects list --output-format json \
+            > "$RUNNER_TEMP/supabase-projects.json"
+          jq -e --arg ref "$STAGING_PROJECT_REF" '
+            if type == "array" then
+              any(.[]; (.id // .project_ref // .ref) == $ref)
+            elif type == "object" and (.projects | type == "array") then
+              any(.projects[]; (.id // .project_ref // .ref) == $ref)
+            else false end
+          ' "$RUNNER_TEMP/supabase-projects.json" >/dev/null
+          echo "Supabase CLI authentication and staging project access: passed."
+          CI=true npx --yes supabase@3.7.0 link \
+            --project-ref "$STAGING_PROJECT_REF" \
+            --skip-pooler --workdir "$GITHUB_WORKSPACE"
+          echo "Supabase CLI linked only to the staging project."
+
+      - name: Report overall connectivity and staging access result
+        if: always()
+        env:
+          CONNECTIVITY_OUTCOME: ${{ steps.connectivity.outcome }}
+          AUTH_OUTCOME: ${{ steps.auth.outcome }}
+        run: |
+          if [[ "$CONNECTIVITY_OUTCOME" != "success" || "$AUTH_OUTCOME" != "success" ]]; then
+            echo "Connectivity or staging CLI access did not complete successfully."
+            exit 1
+          fi
