@@ -136,7 +136,7 @@ jobs:
             printf 'PAPER_IMPORT_TOKEN=%s\n' "$(openssl rand -hex 32)"
           } > "$secret_file"
           CI=true npx --yes supabase@3.7.0 secrets set \
-            --env-file "$secret_file" --remote="$STAGING_PROJECT_REF"
+            --env-file "$secret_file" --remote="$STAGING_PROJECT_REF" --yes
           rm -f "$secret_file"
           npx --yes supabase@3.7.0 secrets list --remote="$STAGING_PROJECT_REF" \
             --output-format json > "$RUNNER_TEMP/staging-secrets.json"
