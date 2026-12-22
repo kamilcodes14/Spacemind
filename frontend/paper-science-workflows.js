@@ -174,7 +174,7 @@ export function researchSummaryDisplay(result) {
           citations[item.citation - 1].passages.includes(item.quote),
       );
     return {
-      status: ['supported', 'partial', 'unsupported'].includes(claim?.status)
+      status: ['supported', 'partial', 'unsupported', 'unverified'].includes(claim?.status)
         ? claim.status
         : 'malformed',
       claim: text,
