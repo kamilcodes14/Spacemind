@@ -180,10 +180,13 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
     frame.title = 'Isolated Python runtime';
     frame.sandbox = 'allow-scripts';
     frame.srcdoc = __PYTHON_FRAME__;
+    const current = frame;
     frame.onload = () => {
+      if (frame !== current || disposed) return;
       const channel = new MessageChannel();
       port = channel.port1;
       port.onmessage = (e) => {
+        if (frame !== current || disposed) return;
         const m = e.data;
         if (m.type === 'ready') {
           clearTimeout(loadTimer);
@@ -232,11 +235,20 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
         }
         if (m.type === 'status') status.textContent = m.text;
         if (m.type === 'done' && pending === 'run') {
+          let table;
+          try {
+            table = csv(rows);
+          } catch (error) {
+            status.textContent = error.message;
+            status.classList.add('error');
+            setBusy(false);
+            return;
+          }
           execution = {
             code: runCode,
             output: output.textContent,
             images: [...plots],
-            csv: csv(rows),
+            csv: table,
             context: structuredClone(context),
             ...provenance,
             limits,
@@ -263,6 +275,9 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
       status.textContent =
         'Python could not load. Check your connection, then reset and retry.';
       resolveReady(false);
+      current.remove();
+      port?.close();
+      port = frame = ready = null;
       setBusy(false);
     }, 20000);
     return ready;
@@ -279,8 +294,9 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
     pending = m.type;
     setBusy(true);
     status.classList.remove('error');
-    if (await connect()) port.postMessage(m, m.bytes ? [m.bytes] : []);
-    else setBusy(false);
+    const loading = connect();
+    if ((await loading) && ready === loading && !disposed)
+      port.postMessage(m, m.bytes ? [m.bytes] : []);
   }
   run.onclick = () => {
     execution = null;
@@ -302,7 +318,9 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
       includeInputs: includeInputs.checked,
     });
   };
+  let uploadAttempt = 0;
   stop.onclick = () => {
+    uploadAttempt++;
     clearTimeout(loadTimer);
     resolveReady?.(false);
     port?.postMessage({ type: 'stop' });
@@ -352,7 +370,19 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
       return;
     }
     status.classList.remove('error');
-    send({ type: 'upload', name: file.name, bytes: await file.arrayBuffer() });
+    const current = ++uploadAttempt;
+    setBusy(true);
+    try {
+      const bytes = await file.arrayBuffer();
+      if (current === uploadAttempt)
+        await send({ type: 'upload', name: file.name, bytes });
+    } catch {
+      if (current !== uploadAttempt) return;
+      status.textContent =
+        'Upload error. Check that the file is readable and try again.';
+      status.classList.add('error');
+      setBusy(false);
+    }
   };
   packages.onchange = () => {
     if (packages.value) send({ type: 'install', name: packages.value });

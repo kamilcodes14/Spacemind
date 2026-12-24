@@ -32,7 +32,7 @@ export function asteroidDateRange({ start_date, end_date }) {
 }
 
 export function measurement(value, digits = 2) {
-  if (value == null || value === '' || !Number.isFinite(Number(value)))
+  if ((typeof value !== 'string' && typeof value !== 'number') || String(value).trim() === '' || !Number.isFinite(Number(value)))
     return '—';
   return Number(value).toLocaleString('en-US', {
     maximumFractionDigits: digits,

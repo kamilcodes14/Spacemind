@@ -357,7 +357,7 @@ async function routeConversation(question, history, env, fetcher) {
     if (route.mode === 'science') {
       const tool = normalizeTool(route);
       try {
-        if (!isGrounded(tool, question, history)) throw Error('Unstated input.');
+        if (!isGrounded(tool, question)) throw Error('Unstated input.');
         return { science: toolResult({ ...route, tool }) };
       } catch {
         // Validator messages are internal; ask the user one question instead.

@@ -59,7 +59,14 @@ onmessage = async (e) => {
   memoryLimitExceeded = false;
   try {
     emit('status', 'Loading scientific Python…');
-    const py = await initialize();
+    let py;
+    try {
+      py = await initialize();
+    } catch {
+      // Never reuse a partially initialized filesystem or package environment.
+      runtime = undefined;
+      throw Error('Python startup error. Check your connection and retry to reload the scientific packages.');
+    }
     if (m.type === 'upload') {
       if (
         !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,120}$/.test(m.name) ||

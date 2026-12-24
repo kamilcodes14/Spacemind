@@ -80,7 +80,8 @@ export function validateTool(value) {
     params.epoch = string(p, 'epoch', 30);
     if (
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(params.epoch) ||
-      !Number.isFinite(Date.parse(params.epoch))
+      !Number.isFinite(Date.parse(params.epoch)) ||
+      new Date(params.epoch).toISOString().replace('.000Z', 'Z') !== params.epoch
     )
       throw Error('Use an ISO UTC epoch.');
   } else if (['gaia', 'esa', 'simbad', 'vizier'].includes(kind)) {
@@ -294,6 +295,7 @@ function calculateDeterministicTool(tool) {
   }
   if (kind === 'unit_conversion') {
     const value = convertScientificUnits(p.value, p.from, p.to);
+    const factor = convertScientificUnits(1, p.from, p.to);
     return {
       title: 'Scientific unit conversion',
       formula: 'value_to = value_from × scale_from / scale_to',
@@ -302,7 +304,7 @@ function calculateDeterministicTool(tool) {
       assumptions: [
         'Units use the explicitly supported exact scales listed in the documentation.',
       ],
-      answer: `${formatNumber(p.value)} ${p.from} = ${formatNumber(value)} ${p.to}. This is a direct conversion between compatible units.`,
+      answer: `${formatNumber(p.value)} ${p.from} = ${formatNumber(value)} ${p.to}. Multiply by the scale ratio (target units per source unit): ${formatNumber(p.value)} × ${formatNumber(factor)} = ${formatNumber(value)} ${p.to}.`,
     };
   }
   if (kind === 'hohmann') {
