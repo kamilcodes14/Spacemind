@@ -197,3 +197,19 @@ test('limitations retain evidence and all seven gaps keep exact provenance and s
     assert.ok(dossierPages[e.page_number - 1].text.includes(e.quote));
   }
 });
+
+test('wrapped PDF gap cues preserve verbatim text and exclude the preceding table column', () => {
+  const text =
+    '| assess\nFuture work should quantify winter cooling. Cooling in low-canopy areas remains\nunresolved.';
+  const papers = [{ id: 'dossier', pages: [page(7, text)] }];
+  const candidates = seedAuthorGapCandidatesFromPages(papers);
+  const report = buildGapReport({ topic: 'Cooling', papers, candidates });
+  assert.equal(report.candidates.length, 2);
+  assert.ok(report.candidates[0].description.startsWith('Future work'));
+  assert.match(report.candidates[1].evidence[0].quote, /remains\nunresolved/);
+  assert.match(report.candidates[1].description, /remains unresolved/);
+  assert.notEqual(
+    report.candidates[0].rationale,
+    report.candidates[1].rationale,
+  );
+});

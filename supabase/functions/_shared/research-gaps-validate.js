@@ -207,9 +207,7 @@ export function buildGapReport({
 
     return {
       description: description.trim(),
-      rationale: gap_type === 'explicit_author_gap'
-        ? 'The cited text identifies an unanswered question or future study. The selected papers alone cannot establish novelty.'
-        : 'The quoted limitation restricts what can be concluded from these papers. Further research is a tentative inference.',
+      rationale: gapRationale(gap_type, checked[0].quote),
       type: gap_type,
       evidence_strength: strength,
       evidence: checked,
@@ -272,6 +270,19 @@ const EXPLICIT_GAP_RE =
 const LIMITATION_RE =
   /\b(limitation|limited by|constrained by|we (?:do not|cannot) claim)\b/i;
 
+function gapRationale(type, quote) {
+  const text = quote.replace(/\s+/g, ' ');
+  if (type !== 'explicit_author_gap')
+    return 'This is an inference from a stated study constraint. The selected papers may not cover the conditions outside that constraint.';
+  if (/beyond the scope|not (?:been )?addressed/i.test(text))
+    return 'The authors exclude this question from their analysis. This source cannot resolve it.';
+  if (/open questions?|unclear|unknown|unresolved/i.test(text))
+    return 'The authors explicitly describe uncertainty here. Their reported findings do not settle this question.';
+  if (/future|further research/i.test(text))
+    return 'The authors propose this work for a later study. The proposal does not establish a result.';
+  return 'The selected document lists this question as a gap. Its status in the wider literature is unknown.';
+}
+
 export function seedAuthorGapCandidatesFromPages(papers) {
   const candidates = [];
   for (const paper of papers) {
@@ -279,17 +290,19 @@ export function seedAuthorGapCandidatesFromPages(papers) {
       const text = page.text || '';
       const pageNumber = page.page_number ?? page.page;
       if (typeof text !== 'string' || typeof pageNumber !== 'number') continue;
-      const sentences = text.split(/(?<=[.!?])\s+|(?=\bG\d{1,3}\b[\s|:])/);
+      const sentences = text.split(/(?<=[.!?])\s+|\n+(?=(?:Future work|Further research|Open questions?)\b)|(?=\bG\d{1,3}\b[\s|:])/i);
       for (const raw of sentences) {
         const quote = raw.trim();
         if (quote.length < 12 || quote.length > 1000 || !tokens(quote).size) continue;
-        const explicit = EXPLICIT_GAP_RE.test(quote);
+        // PDF.js preserves line wraps. Match reflowed text, cite the original slice.
+        const description = quote.replace(/\s+/g, ' ');
+        const explicit = EXPLICIT_GAP_RE.test(description);
         const listed = /^G\d{1,3}\b[\s|:]/i.test(quote) && /\bgaps?\b/i.test(text);
-        if (!explicit && !listed && !LIMITATION_RE.test(quote)) continue;
-        if (/\b(?:no (?:further research|open questions?|limitations?)|not a limitation|no longer (?:unclear|unresolved))\b/i.test(quote)) continue;
-        if (candidates.some((c) => c.description === quote && c.evidence[0].paper_id === paper.id)) continue;
+        if (!explicit && !listed && !LIMITATION_RE.test(description)) continue;
+        if (/\b(?:no (?:further research|open questions?|limitations?)|not a limitation|no longer (?:unclear|unresolved))\b/i.test(description)) continue;
+        if (candidates.some((c) => c.description === description && c.evidence[0].paper_id === paper.id)) continue;
         candidates.push({
-          description: quote,
+          description,
           type: explicit || listed ? 'explicit_author_gap' : 'limitation_derived',
           evidence_strength: explicit ? 'moderate' : 'low',
           classification_basis: explicit ? 'evidence_backed' : 'tentative_inference',

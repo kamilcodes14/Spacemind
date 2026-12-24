@@ -1,5 +1,5 @@
 """Writes the real-format datasets used by the browser scenarios (CSV, JSON, XLSX, FITS + invalid files)."""
-import json, sys
+import json, sys, textwrap
 from io import BytesIO
 from pathlib import Path
 import numpy as np, openpyxl
@@ -60,4 +60,16 @@ image.save(scan, format="PNG")
 scanned_pdf = pdf_canvas.Canvas(str(out / "scanned.pdf"), pagesize=(612, 792))
 scanned_pdf.drawImage(ImageReader(BytesIO(scan.getvalue())), 0, 0, width=612, height=792)
 scanned_pdf.save()
+# Render the shared evidence fixture with real line wrapping and page boundaries.
+if "--dossier" in sys.argv:
+    dossier = pdf_canvas.Canvas(str(out / "dossier.pdf"), pagesize=(750, 792))
+    for page in json.load(sys.stdin):
+        y = 710
+        dossier.setFont("Helvetica", 10)
+        for paragraph in page.splitlines():
+            for line in textwrap.wrap(paragraph, 110):
+                dossier.drawString(40, y, line)
+                y -= 18
+        dossier.showPage()
+    dossier.save()
 print("fixtures written", sorted(p.name for p in out.iterdir()))
