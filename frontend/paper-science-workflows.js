@@ -9,6 +9,7 @@ import {
   validateExtraction,
   comparePapers,
   claimSupportedByQuote,
+  assessDocumentClaim,
   PaperSchemaError,
 } from '../supabase/functions/_shared/paper-intelligence-validate.js';
 import {
@@ -54,15 +55,18 @@ function dialog(title) {
 }
 
 function normalizePages(p) {
-  return (Array.isArray(p.pages) ? p.pages : []).map((page, i) => ({
-    page_number:
-      typeof page.page === 'number'
-        ? page.page
-        : typeof page.page_number === 'number'
-          ? page.page_number
-          : i + 1,
-    text: typeof page.text === 'string' ? page.text : '',
-  }));
+  return (Array.isArray(p.pages) ? p.pages : [])
+    .filter(Boolean)
+    .map((page) => ({
+      page_number:
+        typeof page.page === 'number'
+          ? page.page
+          : typeof page.page_number === 'number'
+            ? page.page_number
+            : null,
+      text: typeof page.text === 'string' ? page.text : '',
+    }))
+    .filter((p) => Number.isInteger(p.page_number) && p.page_number > 0);
 }
 
 function assertSelectionLimit(selectedIds) {
@@ -74,6 +78,23 @@ function assertSelectionLimit(selectedIds) {
   }
 }
 
+function splitAtomicClaims(claim) {
+  const parts = claim
+    .split(/;\s*|,?\s+(?:and|but|while|whereas)\s+/i)
+    .map((part) =>
+      part
+        .trim()
+        .replace(/^[,;]\s*/, '')
+        .replace(/[.;,]\s*$/, ''),
+    )
+    .filter(Boolean);
+  const hasPredicate = (part) =>
+    /\b(?:is|are|was|were|has|have|show(?:s|ed)?|find(?:s|ings)?|measur(?:e|es|ed)|report(?:s|ed)?|lower|higher|cooler|warmer|increased|decreased|reduced|prevented|estimated|rose|fell|orbits?|causes?|contains?|emits?|absorbs?)\b/i.test(
+      part,
+    );
+  return parts.length > 1 && parts.every(hasPredicate) ? parts : [claim];
+}
+
 export const CLAIM_SOURCE = Object.freeze({
   research_grounded: 'research_grounded',
   pdf_page_text: 'pdf_page_text',
@@ -83,35 +104,94 @@ export function claimSourceNotice(claimSource) {
   if (claimSource === CLAIM_SOURCE.pdf_page_text) {
     return 'PDF-text-derived fallback: claims were extracted from page text because the research response had no usable claim_checks or citation quotes. scientifically_verified=false. Quotes must still match extracted pages.';
   }
-  return 'AI-assisted claims grounded against extracted pages via research claim_checks/citations. scientifically_verified=false. Relatedness uses token overlap, not semantic entailment.';
+  return 'AI-assisted claims grounded against extracted pages via research claim_checks/citations. scientifically_verified=false. Relatedness uses deterministic lexical, quantitative, metric, polarity, and scope safeguards; it is not independent semantic verification.';
 }
 
 function renderIntelligenceReport(host, report, extra = {}) {
   host.append(el('h3', report.metadata?.title || 'Structured extract'));
-  host.append(
-    el(
-      'p',
-      claimSourceNotice(extra.claimSource),
-      'notice',
-    ),
-  );
+  host.append(el('p', claimSourceNotice(extra.claimSource), 'notice'));
   if (extra.summary) {
     host.append(el('h4', 'Research summary (prose)'));
     host.append(el('p', extra.summary));
   }
-  for (const field of ['methods', 'findings', 'limitations', 'conclusions']) {
+  for (const warning of extra.pageWarnings || [])
+    host.append(el('p', warning, 'notice'));
+  for (const field of [
+    'methods',
+    'findings',
+    'supplemental',
+    'limitations',
+    'conclusions',
+  ]) {
     const items = report[field] || [];
     if (!items.length) continue;
-    host.append(el('h4', field));
+    host.append(
+      el(
+        'h4',
+        field === 'supplemental' ? 'Additional excerpts from the PDF' : field,
+      ),
+    );
     for (const item of items) {
       const block = el('article', null, 'resource-card');
       block.append(el('p', item.text || String(item)));
+      if (item.provenance) {
+        block.append(
+          el(
+            'p',
+            `Document support: ${item.provenance.support_status}. Independent source verification: ${item.provenance.independent_source_verification}.`,
+            'science-note',
+          ),
+        );
+      }
       for (const ev of item.evidence || []) {
         block.append(
           el('p', `p.${ev.page_number}: “${ev.quote}”`, 'science-note'),
         );
       }
       host.append(block);
+    }
+  }
+  if (extra.claimAssessments?.length) {
+    host.append(el('h4', 'Claim assessment against uploaded document'));
+    for (const assessment of extra.claimAssessments) {
+      const card = el('article', null, 'resource-card');
+      card.append(
+        el(
+          'p',
+          `${assessment.label || ''} ${assessment.verdict.replaceAll('_', ' ')}: ${assessment.claim}`,
+          'science-note',
+        ),
+      );
+      card.append(el('p', assessment.reason, 'science-note'));
+      for (const span of assessment.conflicting_evidence)
+        card.append(
+          el(
+            'p',
+            'p.' + span.page_number + ' “' + span.quote + '”',
+            'science-note',
+          ),
+        );
+      if (
+        !assessment.conflicting_evidence.length &&
+        assessment.page_number &&
+        assessment.quote
+      ) {
+        card.append(
+          el(
+            'p',
+            `p.${assessment.page_number}: “${assessment.quote}”`,
+            'science-note',
+          ),
+        );
+      }
+      card.append(
+        el(
+          'p',
+          'Original scientific sources were not independently checked.',
+          'science-note',
+        ),
+      );
+      host.append(card);
     }
   }
 }
@@ -174,7 +254,9 @@ export function researchSummaryDisplay(result) {
           citations[item.citation - 1].passages.includes(item.quote),
       );
     return {
-      status: ['supported', 'partial', 'unsupported', 'unverified'].includes(claim?.status)
+      status: ['supported', 'partial', 'unsupported', 'unverified'].includes(
+        claim?.status,
+      )
         ? claim.status
         : 'malformed',
       claim: text,
@@ -183,9 +265,11 @@ export function researchSummaryDisplay(result) {
     };
   });
   const answer = typeof result?.answer === 'string' ? result.answer : '';
-  const answerCitationsValid = [...answer.matchAll(/\[(\d+)\]/g)].every(
-    (match) => Number(match[1]) > 0 && Number(match[1]) <= citations.length,
-  );
+  const answerCitationsValid =
+    /\[\d+\]/.test(answer) &&
+    [...answer.matchAll(/\[(\d+)\]/g)].every(
+      (match) => Number(match[1]) > 0 && Number(match[1]) <= citations.length,
+    );
   const citationsValid =
     result?.citations == null ||
     (Array.isArray(result.citations) &&
@@ -216,8 +300,18 @@ function citationAnchorId(scope, number) {
   return `${scope}-citation-${number}`;
 }
 
-function renderResearchVerification(host, result, scope) {
+function renderResearchVerification(host, result, scope, assessments) {
   const view = researchSummaryDisplay(result);
+  if (
+    view.summary &&
+    assessments.some(
+      (a) => !a.label && a.verdict !== 'supported_by_uploaded_document',
+    )
+  ) {
+    view.summary = null;
+    view.status =
+      'Summary withheld because one or more claims failed the uploaded-page checks.';
+  }
   host.append(el('h4', 'Research response verification'));
   host.append(el('p', view.status, 'notice'));
   for (const warning of view.warnings) host.append(el('p', warning, 'notice'));
@@ -250,7 +344,7 @@ function renderResearchVerification(host, result, scope) {
       card.append(
         el('p', `${claim.status}: ${claim.claim || 'Claim text unavailable.'}`),
       );
-      for (const evidence of claim.evidence) {
+      for (const evidence of claim.wellFormed ? claim.evidence : []) {
         const quote = typeof evidence.quote === 'string' ? evidence.quote : '';
         const citation =
           Number.isInteger(evidence.citation) && evidence.citation > 0
@@ -298,7 +392,7 @@ function renderGapReport(host, report) {
   }
   for (const c of report.candidates || []) {
     const card = el('article', null, 'resource-card');
-    card.append(el('p', c.description));
+    card.append(el('p', c.description), el('p', c.rationale, 'science-note'));
     card.append(
       el(
         'p',
@@ -356,7 +450,12 @@ export function extractionPayloadFromModel(model, paperMeta) {
       const text = (item.text || item.claim || '').trim();
       const quote = (item.quote || item.evidence_quote || '').trim();
       const page_number = Number(item.page_number ?? item.page);
-      if (!text || !quote || !Number.isInteger(page_number) || page_number < 1) {
+      if (
+        !text ||
+        !quote ||
+        !Number.isInteger(page_number) ||
+        page_number < 1
+      ) {
         throw new Error(
           `${field}[${i}] needs text, quote, and page_number from the source pages.`,
         );
@@ -394,7 +493,7 @@ export function buildExtractionQuestion(paperTitle, explanationStyle) {
     explanationStyle === 'simple'
       ? 'Explain clearly for a general reader. Avoid unnecessary jargon; briefly define essential scientific terms.'
       : 'Use precise scientific terminology suitable for a research audience. Preserve units, uncertainty, and assumptions.';
-  return `Using only the selected paper${paperTitle ? ` “${paperTitle}”` : ''}, summarize the research question, methods, quantitative findings, and limitations. ${styleInstruction} Cite every factual claim with [n] source numbers. Prefer measurements, uncertainties, and explicit limitations that appear in the excerpts. Do not invent page numbers or quotations.`;
+  return `Using only the selected paper${paperTitle ? ` “${paperTitle}”` : ''}, summarize the research question, methods, quantitative findings, and limitations. ${styleInstruction} Write one factual statement per sentence and cite it with [n] source numbers. Cover distinct results from multiple pages. Treat claims listed for verification as questions, not findings. Prefer measurements, uncertainties, and explicit limitations that appear in the excerpts. Do not invent page numbers or quotations.`;
 }
 
 /** True when quote is a boundary-aligned page span, not a mid-sentence clip. */
@@ -407,20 +506,14 @@ export function isCompleteQuoteSpan(text, idx, len) {
   const before = text.slice(0, idx);
   const after = text.slice(idx + len);
   const atSentenceStart =
-    idx === 0 ||
-    /[.!?]["')\]]?\s*$/.test(before) ||
-    /\n\s*$/.test(before);
+    idx === 0 || /[.!?]["')\]]?\s*$/.test(before) || /\n\s*$/.test(before);
   const atSentenceEnd =
+    /[.!?]$/.test(quote) ||
     after.length === 0 ||
     /^\s*[.!?]/.test(after) ||
     /^\s*$/.test(after) ||
     /^["')\]]/.test(after);
-  // Reject lowercase mid-sentence clips (common model-truncation artefact).
-  if (!atSentenceStart && /^[a-z]/.test(quote)) return false;
-  // Short interior fragments that neither start nor end a sentence are not evidence.
-  if (!atSentenceStart && !atSentenceEnd) return false;
-  if (!atSentenceStart && atSentenceEnd && quote.trim().length < 60) return false;
-  return true;
+  return atSentenceStart && atSentenceEnd;
 }
 
 export function locateQuoteOnPages(quote, pages) {
@@ -446,194 +539,325 @@ export function locateQuoteOnPages(quote, pages) {
   return null;
 }
 
-export function buildExtractionFromResearchResult(result, paper, pages) {
-  const evidence = [];
-  const findings = [];
-  const methods = [];
-  const limitations = [];
-  const conclusions = [];
-
-  const pushClaim = (text, quote, page_number, bucket) => {
-    // A valid page hint is more specific than a document-wide search.
-    // Otherwise a repeated sentence can be incorrectly attributed to its
-    // first occurrence on an earlier page.
-    const hintedPage =
-      typeof page_number === 'number'
-        ? pages.find(
-            (p) =>
-              p.page_number === page_number &&
-              typeof p.text === 'string' &&
-              p.text.includes(quote),
-          )
-        : null;
-    const located = hintedPage
-      ? { page_number: hintedPage.page_number, quote }
-      : locateQuoteOnPages(quote, pages);
-    if (!located) return;
-    // Do not emit a claim when its attached quote fails even the conservative
-    // relatedness screen. The validator remains strict; this prevents one bad
-    // AI claim from invalidating otherwise usable, page-grounded findings.
-    if (!claimSupportedByQuote(text || located.quote, located.quote)) return;
-    const idx = evidence.length;
-    evidence.push({
-      page_number: located.page_number,
-      quote: located.quote,
-    });
-    bucket.push({
-      text: (text || located.quote).trim().slice(0, 400),
-      evidence_indices: [idx],
-    });
-  };
-
-  const claims = Array.isArray(result?.claim_checks) ? result.claim_checks : [];
-  for (const claim of claims) {
-    if (
-      claim.status &&
-      claim.status !== 'supported' &&
-      claim.status !== 'partial'
-    ) {
-      continue;
-    }
-    const claimText =
-      typeof claim.claim === 'string'
-        ? claim.claim
-        : typeof claim.text === 'string'
-          ? claim.text
-          : '';
-    const evid = Array.isArray(claim.evidence) ? claim.evidence : [];
-    for (const e of evid) {
-      const quote = typeof e.quote === 'string' ? e.quote : '';
-      if (!quote) continue;
-      let pageHint = null;
-      if (typeof e.citation === 'number' && Array.isArray(result.citations)) {
-        const src = result.citations[e.citation - 1];
-        if (src && typeof src.page === 'number') pageHint = src.page;
-      }
-      const lower = (claimText || quote).toLowerCase();
-      let bucket = findings;
-      if (
-        /\b(method|we (?:use|used|apply|measure|observe)|procedure|analysis)\b/i.test(
-          lower,
-        )
-      ) {
-        bucket = methods;
-      } else if (
-        /\b(limit|uncertain|future work|cannot|do not|weakness)\b/i.test(lower)
-      ) {
-        bucket = limitations;
-      } else if (/\b(conclud|therefore|overall|in summary)\b/i.test(lower)) {
-        bucket = conclusions;
-      }
-      pushClaim(claimText || quote, quote, pageHint, bucket);
-    }
-  }
-
-  for (const src of result?.citations || []) {
-    if (src.doc_id && paper.id && src.doc_id !== paper.id) continue;
-    const pageHint = typeof src.page === 'number' ? src.page : null;
-    const quotes = [
-      ...(Array.isArray(src.supporting_quotes) ? src.supporting_quotes : []),
-      ...(Array.isArray(src.supporting_passages)
-        ? src.supporting_passages.map((p) => p.quote).filter(Boolean)
-        : []),
-    ];
-    for (const quote of quotes) {
-      if (typeof quote !== 'string' || quote.length < 20) continue;
-      pushClaim(quote.slice(0, 200), quote, pageHint, findings);
-    }
-  }
-
-  const researchGrounded = evidence.length > 0;
-
-  if (!findings.length && !methods.length && !limitations.length) {
-    // Page-text fallback must not let the first page crowd later pages out.
-    // Sample across the document, then take claims round-robin by page.
-    // Quotes remain verbatim and are still checked by validateExtraction.
-    const usablePages = pages.filter(
-      (page) => typeof page.text === 'string' && page.text.trim().length >= 40,
-    );
-    const maxClaims = 12;
-    let orderedPages = usablePages;
-    if (usablePages.length > maxClaims) {
-      const sampled = new Set(
-        Array.from({ length: maxClaims }, (_, i) =>
-          Math.round((i * (usablePages.length - 1)) / (maxClaims - 1)),
+// Keep page text untouched. Only the lookup key may collapse PDF line wraps.
+const key = (text) => text.replace(/\s+/g, ' ').trim();
+const list = (value) => (Array.isArray(value) ? value : []);
+const claimLabel = /^(C\d{2,3})\b[\s|:.)–-]+(.+)/is;
+const candidatesOnPage = (page) =>
+  page.text
+    .split(/(?<=[.!?])\s+|\n+(?=(?:C\d{2,3}\b|[A-Z]))|(?=\bC\d{2,3}\b[\s|:])/)
+    .map((s) => s.trim())
+    .filter(
+      (s) =>
+        s.length >= 8 &&
+        s.length <= 4000 &&
+        !/^(?:page\s*\d+|synthetic test paper|copyright|all rights reserved|confidential)\b/i.test(
+          s,
         ),
-      );
-      orderedPages = [
-        ...usablePages.filter((_, i) => sampled.has(i)),
-        ...usablePages.filter((_, i) => !sampled.has(i)),
-      ];
-    }
-    const candidates = orderedPages.map((page) => {
-      // Filter repeated running headers/page labels without changing source text.
-      const body = page.text
-        .split(/\r?\n/)
-        .filter((line) => {
-          const value = line.trim();
-          if (!value || /^(?:page\s*)?\d{1,4}$/i.test(value)) return false;
-          if (/^synthetic test paper\s*[—-]\s*not real research\s*\|\s*page\s*\d+/i.test(value)) return false;
-          if (/^(?:copyright|all rights reserved|confidential)\b/i.test(value)) return false;
-          return true;
-        })
-        .join(' ');
-      const quantitativeRe =
-        /\b(\d|percent|%|sigma|detected|observed|measure|measured|flux|mass|radius|period|transit|injected|recovered|uncertaint|noise|signal|result|limitation|method|analysis)\b/i;
-      const sentences = body
-        .split(/(?<=[.!?])\s+/)
-        .map((sentence) => sentence.replace(/\s+/g, ' ').trim())
-        .filter((sentence) => {
-          if (!sentence || sentence.length > 400) return false;
-          if (/^synthetic test paper\b/i.test(sentence)) return false;
-          const quantitative = quantitativeRe.test(sentence);
-          // Short measurement claims remain valid evidence; non-quantitative
-          // prose still needs a longer span to avoid header fragments.
-          const minLen = quantitative ? 28 : 55;
-          const minWords = quantitative ? 5 : 8;
-          return (
-            sentence.length >= minLen &&
-            sentence.split(/\s+/).length >= minWords
-          );
-        });
-      const scientific = sentences.filter((sentence) =>
-        quantitativeRe.test(sentence),
-      );
-      // No filler claims: pages containing only headers/artefacts add no claim.
-      return { page, sentences: scientific };
-    });
-    for (let round = 0; findings.length < maxClaims; round++) {
-      let added = false;
-      for (const entry of candidates) {
-        const sentence = entry.sentences[round];
-        if (!sentence) continue;
-        pushClaim(
-          sentence.slice(0, 200),
-          sentence,
-          entry.page.page_number,
-          findings,
-        );
-        added = true;
-        if (findings.length >= maxClaims) break;
-      }
-      if (!added) break;
-    }
-  }
+    )
+    .map((quote) => ({ page_number: page.page_number, quote }));
 
-  if (!evidence.length) {
-    throw new Error(
-      `No page-grounded quotations could be formed for “${paper.title}”. Check that the PDF text was extracted.`,
+function assessPassages(claim, passages) {
+  const checked = passages.map((span) => ({
+    ...span,
+    ...assessDocumentClaim(claim, span.quote),
+  }));
+  const positive = checked.filter(
+    (s) => s.status === 'supported_by_uploaded_document',
+  );
+  const negative = checked.filter((s) => s.status === 'contradicted');
+  const conflict = positive.length > 0 && negative.length > 0;
+  const best =
+    negative[0] ||
+    positive[0] ||
+    checked.find((s) => s.status !== 'insufficient_evidence') ||
+    checked[0];
+  const status = conflict
+    ? 'insufficient_evidence'
+    : best?.status || 'insufficient_evidence';
+  return {
+    claim,
+    status,
+    verdict: ['metric_mismatch', 'modelled_counterfactual'].includes(status)
+      ? 'insufficient_evidence'
+      : status,
+    reason: conflict
+      ? 'The uploaded passages disagree. Review both before relying on this statement.'
+      : best?.reason ||
+        'No matching passage was located on the selected pages.',
+    page_number: best?.page_number ?? null,
+    quote: best?.quote || '',
+    conflicting_evidence: conflict ? [positive[0], negative[0]] : [],
+    provenance: 'uploaded_document_only',
+    independent_source_verification: 'not_performed',
+    scientifically_verified: false,
+  };
+}
+
+function extractionWarnings(paper, pages) {
+  const pageWarnings = list(paper.meta?.extraction_warnings).filter(
+    (s) => typeof s === 'string',
+  );
+  const ocr = list(paper.meta?.ocr?.pages).filter(Number.isInteger);
+  if (ocr.length)
+    pageWarnings.push(
+      'Check OCR transcriptions against the PDF on pages ' +
+        ocr.join(', ') +
+        '.',
     );
+  const count = Math.min(
+    100,
+    Math.max(
+      ...pages.map((p) => p.page_number),
+      Number.isInteger(paper.meta?.page_count) ? paper.meta.page_count : 0,
+    ),
+  );
+  const missing = Array.from({ length: count }, (_, i) => i + 1).filter(
+    (n) => !pages.some((p) => p.page_number === n && p.text.trim()),
+  );
+  if (missing.length)
+    pageWarnings.push(
+      'Incomplete extraction. Missing or empty pages include ' +
+        missing.join(', ') +
+        '.',
+    );
+
+  return pageWarnings;
+}
+
+export function buildExtractionFromResearchResult(result, paper, pages) {
+  const evidence = [],
+    findings = [],
+    methods = [],
+    limitations = [],
+    conclusions = [];
+  const claimAssessments = [],
+    supplemental = [];
+  const citations = list(result?.citations);
+  const pageRows = pages.map(candidatesOnPage);
+  const rows = pageRows.flat();
+  // A verification table poses questions. Never use its claims as their own proof.
+  const passages = rows.filter((s) => !claimLabel.test(s.quote));
+  // Index once per upload. Keep exact page spans separate from lookup terms.
+  const terms = (s) =>
+    new Set(s.toLowerCase().match(/[a-z]{4,}|\d+(?:\.\d+)?/g));
+  const index = new Map();
+  for (const span of passages) {
+    for (const token of terms(span.quote)) {
+      if (!index.has(token)) index.set(token, []);
+      index.get(token).push(span);
+    }
   }
-
-  const claimSource = researchGrounded
-    ? CLAIM_SOURCE.research_grounded
-    : CLAIM_SOURCE.pdf_page_text;
-
+  function retrieve(claim) {
+    const score = new Map();
+    for (const token of terms(claim)) {
+      const hits = index.get(token) || [];
+      for (const span of hits) {
+        const weight = /^\d/.test(token) ? 3 : 1;
+        score.set(span, (score.get(span) || 0) + weight);
+      }
+    }
+    return [...score.keys()]
+      .filter((span) => score.get(span) >= 2)
+      .sort((a, b) => score.get(b) - score.get(a))
+      .slice(0, 24);
+  }
+  const pageWarnings = extractionWarnings(paper, pages);
+  const add = (text, span, bucket) => {
+    if (
+      bucket.length >= 50 ||
+      !span ||
+      span.quote.length < 8 ||
+      span.quote.length > 4000 ||
+      !claimSupportedByQuote(text, span.quote)
+    )
+      return;
+    let index = evidence.findIndex(
+      (e) => e.page_number === span.page_number && e.quote === span.quote,
+    );
+    if (index < 0)
+      index =
+        evidence.push({ page_number: span.page_number, quote: span.quote }) - 1;
+    if (!bucket.some((c) => c.text === text && c.evidence_indices[0] === index))
+      bucket.push({ text, evidence_indices: [index] });
+  };
+  const selected = (src) =>
+    src &&
+    typeof src === 'object' &&
+    !Array.isArray(src) &&
+    (!src.doc_id || src.doc_id === paper.id);
+  const locate = (quote, src) => {
+    if (
+      typeof quote !== 'string' ||
+      quote.trim().length < 8 ||
+      quote.length > 4000
+    )
+      return null;
+    const hint = src?.page ?? src?.page_number;
+    const eligible =
+      hint == null ? pages : pages.filter((page) => page.page_number === hint);
+    const span =
+      locateQuoteOnPages(quote, eligible) ||
+      passages.find(
+        (s) =>
+          (hint == null || s.page_number === hint) &&
+          key(s.quote) === key(quote),
+      );
+    return span &&
+      !claimLabel.test(span.quote) &&
+      !rows.some(
+        (s) =>
+          s.page_number === span.page_number &&
+          claimLabel.test(s.quote) &&
+          s.quote.includes(span.quote),
+      )
+      ? span
+      : null;
+  };
+  const checks = list(result?.claim_checks).slice(0, 150);
+  const tableChecks = new Set();
+  for (const row of rows) {
+    const match = row.quote.match(claimLabel);
+    if (!match || checks.length >= 300) continue;
+    const claim = match[2].split(/\s*(?:\||\t| {3,})\s*/)[0].trim();
+    if (claim.length >= 8) {
+      const check = { claim, label: match[1], tablePage: row.page_number };
+      tableChecks.add(check);
+      checks.push(check);
+    }
+  }
+  const covered = new Set();
+  let researchGrounded = false;
+  for (const check of checks) {
+    const raw = check?.claim ?? check?.text;
+    if (typeof raw !== 'string' || !raw.trim() || raw.length > 4000) continue;
+    const attached = [];
+    let invalidReference = false;
+    for (const item of list(check.evidence).slice(0, 30)) {
+      if (!item) continue;
+      const src = Number.isInteger(item.citation)
+        ? citations[item.citation - 1]
+        : null;
+      if (
+        item.citation != null &&
+        (!Number.isInteger(item.citation) || !selected(src))
+      ) {
+        invalidReference = true;
+        continue;
+      }
+      const span = locate(item.quote, src ?? item);
+      if (span) attached.push(span);
+      else if (item.quote) invalidReference = true;
+    }
+    const text = raw.replace(/\s*\[\d+\]/g, '').trim();
+    if (!text || claimAssessments.length >= 300) continue;
+    for (const claim of splitAtomicClaims(text).slice(0, 20)) {
+      const matches =
+        invalidReference && !attached.length
+          ? []
+          : retrieve(claim).filter(
+              (s) =>
+                !attached.some(
+                  (a) => a.page_number === s.page_number && a.quote === s.quote,
+                ),
+            );
+      // A weak thematic match on another page must not override a cited measurement.
+      const relevant = matches.filter((s) => {
+        const { status } = assessDocumentClaim(claim, s.quote);
+        return (
+          status === 'supported_by_uploaded_document' ||
+          status === 'contradicted' ||
+          (!attached.length && status !== 'insufficient_evidence')
+        );
+      });
+      const assessment = assessPassages(claim, [...attached, ...relevant]);
+      if (invalidReference && !attached.length)
+        assessment.reason =
+          'The cited source, page or quotation could not be confirmed.';
+      if (tableChecks.has(check)) assessment.label = check.label;
+      claimAssessments.push(assessment);
+      if (assessment.conflicting_evidence.length)
+        for (const span of assessment.conflicting_evidence)
+          covered.add(span.quote);
+      if (assessment.status !== 'supported_by_uploaded_document') continue;
+      const bucket =
+        /\b(methods?|we (?:use|used|apply|measure|observe)|procedure|analysis)\b/i.test(
+          claim,
+        )
+          ? methods
+          : /\b(limitations?|uncertain|future work|cannot|do not|weakness)\b/i.test(
+                claim,
+              )
+            ? limitations
+            : /\b(conclude|therefore|overall|in summary)\b/i.test(claim)
+              ? conclusions
+              : findings;
+      if (!tableChecks.has(check) && attached.length) researchGrounded = true;
+      add(claim, assessment, bucket);
+      covered.add(assessment.quote);
+    }
+  }
+  for (const src of citations.filter(selected)) {
+    for (const quote of [
+      ...list(src.supporting_quotes),
+      ...list(src.supporting_passages).map((s) => s?.quote),
+    ]) {
+      const span = locate(quote, src);
+      if (!span || covered.has(span.quote)) continue;
+      researchGrounded = true;
+      add(span.quote, span, findings);
+      covered.add(span.quote);
+    }
+  }
+  const bucket = evidence.length ? supplemental : findings;
+  const candidates = pageRows.map((page) =>
+    page.filter(
+      ({ quote }) =>
+        !covered.has(quote) &&
+        !claimLabel.test(quote) &&
+        quote.length >= 24 &&
+        quote.length <= 800 &&
+        !/^(?:G\d{1,3}\b|future work|further research|open questions?)/i.test(
+          quote,
+        ) &&
+        /(?:\d|%|\b(?:detected|observed|measured?|flux|mass|radius|period|transit|injected|recovered|uncertainty|noise|signal|results?|limitation|method|analysis|estimated|cooling|temperature|findings?)\b)/i.test(
+          quote,
+        ),
+    ),
+  );
+  // Round-robin including later pages, with exact spans, even when a single AI quote survived.
+  const nonempty = candidates.filter((page) => page.length);
+  const sampled =
+    nonempty.length <= 12
+      ? nonempty
+      : Array.from(
+          { length: 12 },
+          (_, i) => nonempty[Math.round((i * (nonempty.length - 1)) / 11)],
+        );
+  for (
+    let round = 0;
+    bucket.length < 12 && sampled.some((p) => p[round]);
+    round++
+  ) {
+    for (const page of sampled) {
+      const span = page[round];
+      if (!span || covered.has(span.quote)) continue;
+      add(span.quote, span, bucket);
+      covered.add(span.quote);
+      if (bucket.length >= 12) break;
+    }
+  }
+  if (!evidence.length && !claimAssessments.length)
+    throw new Error(
+      'No page-grounded quotations could be formed. Check PDF text and OCR quality.',
+    );
   return {
     payload: {
       metadata: {
         title: paper.title || 'Untitled',
-        authors: paper.meta?.authors || ['Unknown'],
+        authors: list(paper.meta?.authors).filter(
+          (s) => typeof s === 'string' && s.trim(),
+        ),
         doi: paper.meta?.doi || null,
         abstract: paper.meta?.snippet || null,
       },
@@ -642,8 +866,13 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
       methods,
       limitations,
       conclusions,
+      supplemental,
     },
-    claimSource,
+    claimSource: researchGrounded
+      ? CLAIM_SOURCE.research_grounded
+      : CLAIM_SOURCE.pdf_page_text,
+    claimAssessments,
+    pageWarnings,
   };
 }
 
@@ -686,15 +915,17 @@ export async function runIntelligenceOnSelection(selectedIds) {
     technical.disabled = true;
     body.textContent = `Loading papers for ${explanationStyle} explanations…`;
     const records = [];
+    const notices = [];
     try {
       const papers = [];
       for (const id of selectedIds) {
         const p = await request('/papers/' + id);
         const pages = normalizePages(p);
         if (!pages.some((x) => x.text.trim())) {
-          throw new Error(
-            `“${p.title}” has no extractable text (missing, scanned, or inaccessible PDF).`,
+          notices.push(
+            'No usable text in ' + p.title + '. Check the PDF and OCR quality.',
           );
+          continue;
         }
         papers.push({ id: p.id, title: p.title, meta: p.metadata, pages });
       }
@@ -714,27 +945,39 @@ export async function runIntelligenceOnSelection(selectedIds) {
           result = { answer: '', claim_checks: [], citations: [] };
         }
 
-        const { payload, claimSource } = buildExtractionFromResearchResult(
-          result,
-          paper,
-          paper.pages,
-        );
-        const report = validateExtraction(payload, paper.pages);
+        const { payload, claimSource, claimAssessments, pageWarnings } =
+          buildExtractionFromResearchResult(result, paper, paper.pages);
+        const report = payload.evidence.length
+          ? validateExtraction(payload, paper.pages)
+          : { metadata: payload.metadata, findings: [] };
+        if (!payload.evidence.length)
+          pageWarnings.push(
+            'No findings passed the document checks. Review the assessments below.',
+          );
         records.push({
           report,
           researchResult: result,
           claimSource,
+          claimAssessments,
+          pageWarnings,
           askError: askError ? String(askError.message || askError) : null,
         });
       }
 
-      body.replaceChildren();
+      body.replaceChildren(...notices.map((text) => el('p', text, 'notice')));
       body.append(
         el('p', `Explanation style: ${explanationStyle}.`, 'science-note'),
       );
       for (const [
         index,
-        { report, researchResult, claimSource, askError },
+        {
+          report,
+          researchResult,
+          claimSource,
+          claimAssessments,
+          pageWarnings,
+          askError,
+        },
       ] of records.entries()) {
         if (askError) {
           body.append(
@@ -745,11 +988,21 @@ export async function runIntelligenceOnSelection(selectedIds) {
             ),
           );
         }
-        renderResearchVerification(body, researchResult, `paper-${index + 1}`);
-        renderIntelligenceReport(body, report, { claimSource });
+        renderResearchVerification(
+          body,
+          researchResult,
+          `paper-${index + 1}`,
+          claimAssessments,
+        );
+        renderIntelligenceReport(body, report, {
+          claimSource,
+          claimAssessments,
+          pageWarnings,
+        });
       }
-      if (records.length >= 2) {
-        const cmp = comparePapers(records.map((r) => r.report));
+      const comparable = records.map((r) => r.report).filter((r) => r.schema);
+      if (comparable.length >= 2) {
+        const cmp = comparePapers(comparable);
         body.append(el('h3', 'Structural comparison'));
         body.append(
           el(
@@ -779,7 +1032,12 @@ export async function runGapFinderOnSelection(selectedIds) {
     const papers = [];
     for (const id of selectedIds) {
       const p = await request('/papers/' + id);
-      papers.push({ id: p.id, title: p.title, pages: normalizePages(p) });
+      papers.push({
+        id: p.id,
+        title: p.title,
+        meta: p.metadata,
+        pages: normalizePages(p),
+      });
     }
     if (papers.every((p) => !p.pages.some((x) => (x.text || '').trim()))) {
       throw new Error('Selected papers have no usable extracted text.');
@@ -792,7 +1050,9 @@ export async function runGapFinderOnSelection(selectedIds) {
 
     const go = el('button', 'Generate library-only candidates', 'secondary');
     go.type = 'button';
+    const host = el('div');
     go.onclick = () => {
+      host.replaceChildren();
       try {
         const topic =
           topicInput.value.trim() ||
@@ -815,12 +1075,9 @@ export async function runGapFinderOnSelection(selectedIds) {
         report.scope = 'selected_library_only';
         report.novelty_assessment =
           'insufficient — no external literature search was performed';
-        const host = el('div');
-        d.body.append(host);
-        host.replaceChildren();
         renderGapReport(host, report);
       } catch (e) {
-        window.SpaceMindUI?.toast?.(e.message) || alert(e.message);
+        host.append(el('p', e.message, 'notice'));
       }
     };
 
@@ -830,8 +1087,14 @@ export async function runGapFinderOnSelection(selectedIds) {
         'This workflow only inspects papers already in your library. It does not search external catalogues and cannot support novelty claims. Coverage is recorded as insufficient for literature-wide assessment.',
         'notice',
       ),
+      ...papers.flatMap((p) =>
+        extractionWarnings(p, p.pages).map((text) =>
+          el('p', p.title + ' — ' + text, 'notice'),
+        ),
+      ),
       topicInput,
       go,
+      host,
     );
   } catch (e) {
     d.body.textContent =

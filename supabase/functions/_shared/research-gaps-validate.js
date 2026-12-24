@@ -92,7 +92,7 @@ export function assessSearchCoverage({
     inaccessible_source_count: inaccessible.length,
     papers_considered,
     reasons,
-    note: 'Coverage assessment describes search documentation only; it does not confirm scientific novelty.',
+    note: 'Coverage assessment describes search documentation only; it does not confirm scientific novelty. Selected-paper analysis cannot establish that a gap is novel across the wider literature.',
   };
 }
 
@@ -207,6 +207,7 @@ export function buildGapReport({
 
     return {
       description: description.trim(),
+      rationale: gapRationale(gap_type, checked[0].quote),
       type: gap_type,
       evidence_strength: strength,
       evidence: checked,
@@ -219,6 +220,8 @@ export function buildGapReport({
       classification_basis,
       status: 'candidate_not_confirmed_novelty',
       scientifically_verified: false,
+      corpus_scope: 'selected_papers_only',
+      novelty_assessment: 'not_assessed',
     };
   });
 
@@ -256,16 +259,29 @@ export function buildGapReport({
       'Passing validation does not mean scientifically verified.',
       'Only explicit_author_gap with related quotes may be evidence_backed; other types are tentative_inference.',
       'Token-overlap relatedness is a heuristic, not semantic entailment.',
-      'Selected-library-only runs do not constitute external literature coverage for novelty assessment.',
+      'Candidates are grounded only in the selected paper corpus; novelty across the wider literature was not assessed.',
     ],
   };
 }
 
 const EXPLICIT_GAP_RE =
-  /\b(future work|further research|open questions?|remains? (?:unclear|unknown|unresolved)|we leave .+ for future|not (?:been )?addressed in this (?:work|paper|study)|beyond the scope of this)\b/i;
+  /\b(future work|further research|open questions?|remains? (?:unclear|unknown|unresolved)|we leave .+ for future|not (?:been )?addressed in this (?:work|paper|study)|beyond the scope of this|there is (?:a |an )?(?:need|lack) for|has yet to be (?:studied|investigated|examined)|remains? to be (?:studied|investigated|examined))\b/i;
 
 const LIMITATION_RE =
   /\b(limitation|limited by|constrained by|we (?:do not|cannot) claim)\b/i;
+
+function gapRationale(type, quote) {
+  const text = quote.replace(/\s+/g, ' ');
+  if (type !== 'explicit_author_gap')
+    return 'This is an inference from a stated study constraint. The selected papers may not cover the conditions outside that constraint.';
+  if (/beyond the scope|not (?:been )?addressed/i.test(text))
+    return 'The authors exclude this question from their analysis. This source cannot resolve it.';
+  if (/open questions?|unclear|unknown|unresolved/i.test(text))
+    return 'The authors explicitly describe uncertainty here. Their reported findings do not settle this question.';
+  if (/future|further research/i.test(text))
+    return 'The authors propose this work for a later study. The proposal does not establish a result.';
+  return 'The selected document lists this question as a gap. Its status in the wider literature is unknown.';
+}
 
 export function seedAuthorGapCandidatesFromPages(papers) {
   const candidates = [];
@@ -274,39 +290,25 @@ export function seedAuthorGapCandidatesFromPages(papers) {
       const text = page.text || '';
       const pageNumber = page.page_number ?? page.page;
       if (typeof text !== 'string' || typeof pageNumber !== 'number') continue;
-      const sentences = text.split(/(?<=[.!?])\s+/);
-      for (const sentence of sentences) {
-        if (sentence.length < 40 || sentence.length > 500) continue;
-        if (EXPLICIT_GAP_RE.test(sentence)) {
-          candidates.push({
-            description: sentence.trim().slice(0, 400),
-            type: 'explicit_author_gap',
-            evidence_strength: 'moderate',
-            classification_basis: 'evidence_backed',
-            evidence: [
-              {
-                paper_id: paper.id,
-                page_number: pageNumber,
-                quote: sentence.trim().slice(0, 400),
-              },
-            ],
-          });
-        } else if (LIMITATION_RE.test(sentence) && !EXPLICIT_GAP_RE.test(sentence)) {
-          candidates.push({
-            description: sentence.trim().slice(0, 400),
-            type: 'limitation_derived',
-            evidence_strength: 'low',
-            classification_basis: 'tentative_inference',
-            evidence: [
-              {
-                paper_id: paper.id,
-                page_number: pageNumber,
-                quote: sentence.trim().slice(0, 400),
-              },
-            ],
-          });
-        }
-        if (candidates.length >= 8) return candidates;
+      const sentences = text.split(/(?<=[.!?])\s+|\n+(?=(?:Future work|Further research|Open questions?)\b)|(?=\bG\d{1,3}\b[\s|:])/i);
+      for (const raw of sentences) {
+        const quote = raw.trim();
+        if (quote.length < 12 || quote.length > 1000 || !tokens(quote).size) continue;
+        // PDF.js preserves line wraps. Match reflowed text, cite the original slice.
+        const description = quote.replace(/\s+/g, ' ');
+        const explicit = EXPLICIT_GAP_RE.test(description);
+        const listed = /^G\d{1,3}\b[\s|:]/i.test(quote) && /\bgaps?\b/i.test(text);
+        if (!explicit && !listed && !LIMITATION_RE.test(description)) continue;
+        if (/\b(?:no (?:further research|open questions?|limitations?)|not a limitation|no longer (?:unclear|unresolved))\b/i.test(description)) continue;
+        if (candidates.some((c) => c.description === description && c.evidence[0].paper_id === paper.id)) continue;
+        candidates.push({
+          description,
+          type: explicit || listed ? 'explicit_author_gap' : 'limitation_derived',
+          evidence_strength: explicit ? 'moderate' : 'low',
+          classification_basis: explicit ? 'evidence_backed' : 'tentative_inference',
+          evidence: [{ paper_id: paper.id, page_number: pageNumber, quote }],
+        });
+        if (candidates.length >= 50) return candidates;
       }
     }
   }

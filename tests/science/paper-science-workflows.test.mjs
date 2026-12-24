@@ -16,6 +16,11 @@ import {
   validateExtraction,
   PaperSchemaError,
 } from '../../supabase/functions/_shared/paper-intelligence-validate.js';
+import {
+  seedAuthorGapCandidatesFromPages,
+  buildGapReport,
+} from '../../supabase/functions/_shared/research-gaps-validate.js';
+import { dossierClaims, dossierPages } from './fixtures/evidence-intelligence-dossier.mjs';
 
 test('parseStructuredJson accepts fenced JSON', () => {
   const obj = parseStructuredJson('```json\n{"findings":[]}\n```');
@@ -422,4 +427,78 @@ test('validateExtraction rejects quote not present on the cited page', () => {
   );
   payload.evidence[0].quote = 'This quote is not on the page at all.';
   assert.throws(() => validateExtraction(payload, pages), PaperSchemaError);
+});
+
+test('unsupported upstream claim checks are reassessed against exact uploaded-paper pages', () => {
+  const paper = { id: 'dossier', title: 'Dossier', meta: {} };
+  const result = {
+    claim_checks: dossierClaims.map((item) => ({
+      status: 'unsupported',
+      claim: item.claim,
+      evidence: [{ quote: item.quote, citation: 1 }],
+    })),
+    citations: [{ doc_id: 'dossier', page: 1 }],
+  };
+  result.claim_checks.forEach((item, index) => {
+    result.citations.push({ doc_id: 'dossier', page: dossierClaims[index].page });
+    item.evidence[0].citation = index + 2;
+  });
+
+  const { payload, claimAssessments, claimSource } =
+    buildExtractionFromResearchResult(result, paper, dossierPages);
+
+  assert.equal(claimSource, CLAIM_SOURCE.research_grounded);
+  assert.deepEqual(
+    claimAssessments.map((item) => item.status),
+    [
+      'supported_by_uploaded_document',
+      'metric_mismatch',
+      'contradicted',
+      'modelled_counterfactual',
+      'metric_mismatch',
+    ],
+  );
+  assert.equal(payload.findings.length, 1);
+  assert.equal(claimAssessments[0].page_number, 1);
+  assert.equal(claimAssessments[0].independent_source_verification, 'not_performed');
+});
+
+test('compound claim checks create distinct assessments without duplicate evidence', () => {
+  const quote = 'The signal period was 3.2 days, and the recovered period was 3.198 days.';
+  const result = {
+    claim_checks: [{
+      status: 'unsupported',
+      claim: 'The signal period was 3.2 days, and the recovered period was 3.198 days.',
+      evidence: [{ quote, citation: 1 }],
+    }],
+    citations: [{ doc_id: 'paper', page: 1 }],
+  };
+  const { payload, claimAssessments } = buildExtractionFromResearchResult(
+    result,
+    { id: 'paper', title: 'Paper', meta: {} },
+    [{ page_number: 1, text: quote }],
+  );
+
+  assert.equal(claimAssessments.length, 2);
+  assert.equal(payload.evidence.length, 1);
+});
+
+test('research-gap candidates are page-grounded and explicitly limited to selected corpus', () => {
+  const paper = { id: 'dossier', pages: dossierPages };
+  const candidates = seedAuthorGapCandidatesFromPages([paper]).map((item) => ({
+    ...item,
+    evidence: item.evidence.map((evidence) => ({ ...evidence, paper_id: paper.id })),
+  }));
+  const report = buildGapReport({
+    topic: 'Urban canopy cooling',
+    searched_sources: ['selected_library'],
+    queries: ['canopy cooling'],
+    papers: [paper],
+    candidates,
+  });
+
+  assert.equal(candidates.length, 7);
+  assert.ok(report.candidates.every((item) => item.corpus_scope === 'selected_papers_only'));
+  assert.ok(report.candidates.every((item) => item.novelty_assessment === 'not_assessed'));
+  assert.match(report.limitations.join(' '), /wider literature was not assessed/);
 });

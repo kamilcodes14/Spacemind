@@ -10,6 +10,10 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import puppeteer from 'puppeteer-core';
 import { startServers } from './server.mjs';
+import {
+  dossierPages,
+  dossierClaims,
+} from '../science/fixtures/evidence-intelligence-dossier.mjs';
 import { recipe } from '../../frontend/science/recipes.js';
 import { advancedDefaults } from '../../frontend/science/advanced-recipes.js';
 import { research } from '../../supabase/functions/_shared/research.js';
@@ -39,8 +43,22 @@ fs.mkdirSync(downloads);
 if (!chatOnly)
   execFileSync(
     process.env.PYTHON || 'python3',
-    [path.join(root, 'tests/browser/make-fixtures.py'), fixtures],
-    { stdio: 'inherit' },
+    [path.join(root, 'tests/browser/make-fixtures.py'), fixtures, '--dossier'],
+    {
+      input: JSON.stringify(
+        dossierPages.map((page) => {
+          if (page.page_number !== 6) return page.text;
+          const labels = ['C01', 'C02', 'C04', 'C07', 'C09'];
+          return [
+            ...dossierClaims.map(
+              ({ claim }, i) => labels[i] + ' | ' + claim + ' | assess',
+            ),
+            page.text,
+          ].join('\n');
+        }),
+      ),
+      stdio: ['pipe', 'inherit', 'inherit'],
+    },
   );
 execFileSync(
   'openssl',
@@ -376,6 +394,84 @@ await scenario(
       /Orbital period: 92\.56 minutes from a measured repeated transit signal\./,
     );
     assert.deepEqual(result.metadata.ocr.pages, []);
+    await page.close();
+  },
+);
+
+await scenario(
+  'Seven-page dossier preserves claim evidence and gap provenance on mobile and desktop',
+  async () => {
+    const page = await fresh();
+    await page.addStyleTag({ url: '/assets/styles.css' });
+    const bytes = fs.readFileSync(path.join(fixtures, 'dossier.pdf'));
+    for (const width of [390, 1366]) {
+      await page.setViewport({ width, height: 820 });
+      const result = await page.evaluate(
+        async (data) => {
+          const file = new File([new Uint8Array(data)], 'dossier.pdf', {
+            type: 'application/pdf',
+          });
+          const pdf = await window.SpaceMindPDFExtract(file);
+          const paper = { id: 'dossier', ...pdf };
+          // Exercise the fallback with a malformed verifier response and no external calls.
+          window.SpaceMindBackend = {
+            request: async (path) => {
+              if (path === '/papers/dossier') return paper;
+              if (path === '/chats') return { id: 'fixture' };
+              if (path === '/ask')
+                return {
+                  claim_checks: [null],
+                  citations: 'bad',
+                  confident: false,
+                };
+              throw Error('Unexpected request');
+            },
+          };
+          const overflow = (dialog) => dialog.scrollWidth - dialog.clientWidth;
+          await window.testPaperWorkflows.runIntelligenceOnSelection([
+            paper.id,
+          ]);
+          document
+            .querySelector('dialog[open] .explanation-style-choices button')
+            .click();
+          const dialog = document.querySelector('dialog[open]');
+          // Wait for the asynchronous workflow to render its assessment list.
+          for (let i = 0; i < 100 && !dialog.innerText.includes('C09'); i++)
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          const cards = [...dialog.querySelectorAll('article')].map(
+            (e) => e.innerText,
+          );
+          const width = overflow(dialog);
+          dialog.close();
+          await window.testPaperWorkflows.runGapFinderOnSelection([paper.id]);
+          const gaps = document.querySelector('dialog[open]');
+          gaps.querySelector('.research-body button').click();
+          const gapCards = [...gaps.querySelectorAll('article')].map(
+            (e) => e.innerText,
+          );
+          const maxOverflow = Math.max(width, overflow(gaps));
+          gaps.close();
+          return { pages: pdf.pages.length, cards, gapCards, maxOverflow };
+        },
+        [...bytes],
+      );
+      assert.equal(result.pages, 7);
+      for (const [label, status, number] of [
+        ['C01', 'supported by uploaded document', 1],
+        ['C02', 'insufficient evidence', 2],
+        ['C04', 'contradicted', 2],
+        ['C07', 'insufficient evidence', 4],
+        ['C09', 'insufficient evidence', 5],
+      ]) {
+        const card = result.cards.find((text) =>
+          text.startsWith(label + ' ' + status),
+        );
+        assert.ok(card?.includes('p.' + number + ':'), label);
+      }
+      assert.equal(result.gapCards.length, 7);
+      assert.ok(result.gapCards.every((card) => /dossier p\.[67]:/.test(card)));
+      assert.ok(result.maxOverflow <= 1);
+    }
     await page.close();
   },
 );
