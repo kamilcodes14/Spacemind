@@ -9,18 +9,111 @@ const client = createClient(__SUPABASE_URL__, __SUPABASE_KEY__, {
     flowType: 'pkce',
   },
 });
-// Restore an existing anonymous session or create one silently for a new visitor.
+const callbackURL = new URL(location.href);
+const callbackParams = new URLSearchParams(callbackURL.hash.slice(1));
+const callbackValue = (key) =>
+  callbackURL.searchParams.get(key) || callbackParams.get(key);
+function callbackMessage(error) {
+  const code = error?.code || error?.details?.code || error?.name || 'unknown';
+  const messages = {
+    access_denied:
+      'Sign-in was cancelled. Choose your sign-in provider to start again.',
+    pkce_code_verifier_not_found:
+      'This browser lost the pending sign-in. Open SpaceMind in the same browser and start sign-in there, keeping the same tab.',
+    AuthPKCECodeVerifierMissingError:
+      'This browser lost the pending sign-in. Open SpaceMind in the same browser and start sign-in there, keeping the same tab.',
+    flow_state_not_found:
+      'This sign-in has already been used or expired. Start a new sign-in from SpaceMind.',
+    flow_state_expired:
+      'This sign-in expired. Start a new sign-in from SpaceMind.',
+    bad_code_verifier:
+      'Another sign-in replaced this attempt. Close other SpaceMind login tabs and start one new sign-in.',
+    AuthRetryableFetchError:
+      'The login service could not be reached. Check your connection and start sign-in again.',
+    AuthInvalidTokenResponseError:
+      'The login service returned an incomplete session. Please share this error code so we can investigate.',
+  };
+  // Never echo query-string error identifiers or provider messages.
+  const safeCode = Object.hasOwn(messages, code) ? code : 'unknown';
+  return (
+    (messages[safeCode] ||
+      'SpaceMind could not finish signing you in. Please share the error code below.') +
+    ' [AUTH: ' +
+    safeCode +
+    ']'
+  );
+}
 const ready = (async () => {
-  const { data, error } = await client.auth.getSession();
-  if (error) throw error;
-  if (!data?.session) {
-    const { data: guest, error: guestError } = await client.auth.signInAnonymously({
-      options: { data: { name: 'Researcher' } },
-    });
-    if (guestError) throw guestError;
-    if (!guest?.session) throw new Error('Anonymous research session was not created.');
+  const isCallback = Boolean(
+    callbackValue('code') ||
+    callbackValue('error') ||
+    callbackValue('error_code') ||
+    callbackValue('error_description'),
+  );
+  if (!isCallback) return;
+  try {
+    const { error: initialError } = await client.auth.initialize();
+    if (initialError) throw initialError;
+    if (
+      callbackValue('error') ||
+      callbackValue('error_code') ||
+      callbackValue('error_description')
+    )
+      throw {
+        code:
+          callbackValue('error_code') ||
+          callbackValue('error') ||
+          'provider_error',
+      };
+    const code = callbackValue('code');
+    if (code) {
+      const flowId = callbackValue('sb_flow_id');
+      const { data, error } = await client.auth.exchangeCodeForSession(
+        code,
+        flowId ? { flowId } : undefined,
+      );
+      if (error) throw error;
+      if (!data?.session) throw { code: 'session_missing' };
+    }
+  } catch (error) {
+    window.SpaceMindAuthError = callbackMessage(error);
+  } finally {
+    const clean = new URL(location.href);
+    for (const key of [
+      'code',
+      'sb_flow_id',
+      'error',
+      'error_code',
+      'error_description',
+    ])
+      clean.searchParams.delete(key);
+    clean.hash = '';
+    history.replaceState(history.state, '', clean.href);
   }
 })();
+// Startup and concurrent library requests share one guest signup. Explicit
+// OAuth and logout requests never create an anonymous identity first.
+let sessionReady;
+async function restoreWorkspace() {
+  if (window.SpaceMindAuthError) fail(window.SpaceMindAuthError, 401);
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  if (data?.session) return;
+  const { data: guest, error: guestError } =
+    await client.auth.signInAnonymously({
+      options: { data: { name: 'Researcher' } },
+    });
+  if (
+    guestError?.code === 'anonymous_provider_disabled' ||
+    /anonymous sign-ins? (?:are )?disabled/i.test(guestError?.message || '')
+  ) {
+    const error = new Error('Guest access is unavailable.');
+    error.code = 'anonymous_provider_disabled';
+    throw error;
+  }
+  if (guestError || !guest?.session)
+    fail('Could not start the research session.', 503);
+}
 const defaults = {
   depth: 'technical',
   mode: 'auto',
@@ -77,6 +170,7 @@ async function profile() {
   return {
     id: u.id,
     email: u.email,
+    anonymous: u.is_anonymous === true,
     name: data.name,
     settings: { ...defaults, ...data.settings },
   };
@@ -114,6 +208,60 @@ async function request(path, options = {}) {
   await ready;
   const method = options.method || 'GET',
     body = options.body ? JSON.parse(options.body) : {};
+  if (path === '/auth/oauth') {
+    if (method !== 'POST') fail('Use POST.', 405);
+    if (body.provider !== 'google') fail('Unsupported sign-in provider.');
+    let settings;
+    try {
+      const response = await fetch(__SUPABASE_URL__ + '/auth/v1/settings', {
+        headers: { apikey: __SUPABASE_KEY__ },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error();
+      settings = await response.json();
+    } catch {
+      fail(
+        'Unable to check sign-in availability. Please check your connection and try again.',
+      );
+    }
+    if (settings?.external?.google !== true)
+      fail('Google sign-in is unavailable for this workspace.');
+    try {
+      const key = 'spacemind-auth-storage-check';
+      localStorage.setItem(key, '1');
+      if (localStorage.getItem(key) !== '1') throw new Error();
+      localStorage.removeItem(key);
+    } catch {
+      fail(
+        'Your browser is blocking sign-in storage. Allow website data for SpaceMind, then try again. [AUTH: storage_unavailable]',
+      );
+    }
+    const result = checked(
+      await client.auth.signInWithOAuth({
+        provider: body.provider,
+        options: {
+          redirectTo: location.origin + '/',
+          queryParams: { prompt: 'select_account' },
+          skipBrowserRedirect: true,
+        },
+      }),
+    );
+    if (!result?.url)
+      fail('Google sign-in could not be started. Please try again.', 502);
+    const target = new URL(result.url);
+    if (target.origin !== new URL(__SUPABASE_URL__).origin)
+      fail('Unexpected sign-in destination.');
+    location.assign(target.href);
+    return { ok: true };
+  }
+  if (path === '/auth/logout') {
+    if (options.method && method !== 'POST') fail('Use POST.', 405);
+    checked(await client.auth.signOut({ scope: 'local' }));
+    sessionReady = null;
+    return { ok: true };
+  }
+  sessionReady ??= restoreWorkspace();
+  await sessionReady;
   if (path === '/auth/me') {
     if (method === 'GET') return profile();
     if (method === 'PATCH') {
