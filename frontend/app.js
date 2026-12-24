@@ -5,7 +5,6 @@ const state = {
   chats: [],
   chat: null,
   busy: false,
-  signup: false,
   web: false,
   prefs: null,
 };
@@ -85,28 +84,8 @@ function showAuth(message = 'SpaceMind could not start its anonymous research se
   $('loading').hidden = false;
   $('loadingMessage').textContent = message;
   $('retryStartup').hidden = false;
-  $('sessionSignIn').hidden = true;
 }
 $('retryStartup').onclick = () => location.reload();
-$('sessionSignIn').onclick = async () => {
-  $('sessionSignIn').disabled = true;
-  try {
-    await post('/auth/oauth', { provider: 'google' });
-  } catch (error) {
-    $('loadingMessage').textContent = error.message;
-    $('sessionSignIn').disabled = false;
-  }
-};
-$('sessionSignOut').onclick = async () => {
-  $('sessionSignOut').disabled = true;
-  try {
-    await post('/auth/logout');
-    location.reload();
-  } catch {
-    $('settingsStatus').textContent = 'Sign-out failed. Check your connection and try again.';
-    $('sessionSignOut').disabled = false;
-  }
-};
 const hostedAuth = window.SpaceMindBackend?.provider === 'supabase';
 window.addEventListener('spacemind-signed-out', () => {
   if (state.user) location.reload();
@@ -129,6 +108,27 @@ async function enterWorkspace(user) {
   $('profileInitial').textContent = user.name[0].toUpperCase();
   applyPreferences(user.settings);
   resetChat();
+  if (user.localOnly) {
+    $('chatTitle').textContent = 'Guest workspace';
+    $('empty').querySelector('h1').textContent = 'Explore SpaceMind';
+    $('empty').querySelector('p').textContent =
+      'Mission Lab and learning paths are ready. Chat, cloud storage and live data need a guest connection.';
+    $('guestTools').hidden = false;
+    $('guestLab').onclick = () => $('scienceBtn').click();
+    $('guestPaths').onclick = () => $('pathsBtn').click();
+    $('chatForm').hidden = true;
+    notesButton.hidden = true;
+    $('chatList').hidden = true;
+    $('sidebar').querySelector('.nav-label').hidden = true;
+    $('newChat').hidden = true;
+    $('searchChats').closest('label').hidden = true;
+    $('libraryBtn').hidden = true;
+    $('nasaDataBtn').hidden = true;
+    $('spaceWeatherBtn').hidden = true;
+    document.querySelector('[data-panel="privacy"]').hidden = true;
+    $('composerNote').textContent = 'Browser-only mode. Refresh to retry the guest connection.';
+    return;
+  }
   try {
     await refreshChats();
     const c = await api('/capabilities');
@@ -139,6 +139,7 @@ async function enterWorkspace(user) {
   updateCapabilityNote();
 }
 function updateCapabilityNote() {
+  if (state.user?.localOnly) return;
   $('webAvailability').textContent = state.web
     ? 'Live web research is available.'
     : 'Live web research is currently unavailable.';
@@ -819,18 +820,13 @@ document
   .forEach((b) => (b.onclick = () => $(b.dataset.close).close()));
 $('settingsBtn').onclick = () => {
   const s = state.user.settings;
-  const signedIn = hostedAuth && state.user.anonymous === false;
-  $('sessionSignOut').hidden = !signedIn;
-  $('sessionNotice').textContent = signedIn
-    ? 'Your saved research belongs to this signed-in account.'
+  $('sessionNotice').textContent = state.user.localOnly
+    ? 'Browser-only guest mode. Preferences last until you refresh this page.'
     : 'Guest work is saved privately on the server. Clearing browser data can remove your access.';
   $('settingName').value = state.user.name;
-  $('settingEmail').value = state.user.email || 'Anonymous session';
   $('settingFont').value = s.font_size;
   $('settingMode').value = s.mode;
   $('settingDepth').value = s.depth;
-  $('currentPassword').value = '';
-  $('newPassword').value = '';
   $('settingsStatus').textContent = '';
   settingsPanel('account');
   $('settingsDialog').showModal();
@@ -966,6 +962,15 @@ async function resources(kind) {
         a.textContent = 'Open paper ↗';
         card.append(a);
       }
+      if (state.user.localOnly) {
+        for (const question of item.starter_questions || []) {
+          const prompt = document.createElement('p');
+          prompt.textContent = question;
+          card.append(prompt);
+        }
+        box.append(card);
+        return;
+      }
       (item.starter_questions || []).forEach((q) => {
         const b = document.createElement('button');
         b.className = 'secondary';
@@ -995,12 +1000,8 @@ document.addEventListener('keydown', (e) => {
 (async () => {
   try {
     await enterWorkspace(await api('/auth/me'));
-  } catch (error) {
-    const guestDisabled = error?.code === 'anonymous_provider_disabled';
-    showAuth(window.SpaceMindAuthError || (guestDisabled
-      ? 'Guest sessions are unavailable. You can try signing in with Google.'
-      : 'SpaceMind could not connect to its research session. Check your connection and retry.'));
-    $('sessionSignIn').hidden = !hostedAuth || !guestDisabled;
+  } catch {
+    showAuth('SpaceMind could not open the guest workspace. Check your connection and retry.');
   }
 })();
 
@@ -1011,6 +1012,7 @@ $('spaceWeatherBtn').onclick = () => window.SpaceMindScience?.open('space-weathe
 window.SpaceMindUI = {
   toast,
   accountId: () => state.user?.id,
+  browserOnly: () => state.user?.localOnly === true,
   async openChat(id) {
     if (state.busy)
       throw Error('Wait for the current answer or stop it first.');
@@ -1021,6 +1023,8 @@ window.SpaceMindUI = {
     $('question').focus();
   },
   explain(execution) {
+    if (state.user?.localOnly)
+      return toast('Explanations need a guest connection. Refresh to reconnect.');
     if (state.busy) return toast('Please wait for the current answer.');
     if (execution.code.length > 16000)
       return toast(

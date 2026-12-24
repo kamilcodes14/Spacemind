@@ -1,118 +1,58 @@
 import { readResearchStream } from './research-stream.js';
 import { createClient } from '@supabase/supabase-js';
-// One owner for the callback: do not race automatic detection and a manual exchange.
+// Ignore old account callbacks, including fragments from implicit flows.
+const landing = new URL(location.href);
+const fragment = new URLSearchParams(landing.hash.slice(1));
+let clean = false;
+for (const key of [
+  'code',
+  'sb_flow_id',
+  'error',
+  'error_code',
+  'error_description',
+  'access_token',
+  'refresh_token',
+  'provider_token',
+  'provider_refresh_token',
+]) {
+  if (landing.searchParams.has(key) || fragment.has(key)) {
+    landing.searchParams.delete(key);
+    landing.hash = '';
+    clean = true;
+  }
+}
+if (clean) history.replaceState(history.state, '', landing.href);
+
+// Preserve existing guests without opening or overwriting a saved account.
+function guestStorageKey() {
+  const previous =
+    'sb-' + new URL(__SUPABASE_URL__).hostname.split('.')[0] + '-auth-token';
+  try {
+    if (JSON.parse(localStorage.getItem(previous))?.user?.is_anonymous === true)
+      return previous;
+  } catch {
+    // The SDK also supports an in-memory session when storage is blocked.
+  }
+  return previous + '-guest';
+}
 const client = createClient(__SUPABASE_URL__, __SUPABASE_KEY__, {
   auth: {
+    storageKey: guestStorageKey(),
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: false,
-    flowType: 'pkce',
   },
 });
-const callbackURL = new URL(location.href);
-const callbackParams = new URLSearchParams(callbackURL.hash.slice(1));
-const callbackValue = (key) =>
-  callbackURL.searchParams.get(key) || callbackParams.get(key);
-function callbackMessage(error) {
-  const code = error?.code || error?.details?.code || error?.name || 'unknown';
-  const messages = {
-    access_denied:
-      'Sign-in was cancelled. Choose your sign-in provider to start again.',
-    pkce_code_verifier_not_found:
-      'This browser lost the pending sign-in. Open SpaceMind in the same browser and start sign-in there, keeping the same tab.',
-    AuthPKCECodeVerifierMissingError:
-      'This browser lost the pending sign-in. Open SpaceMind in the same browser and start sign-in there, keeping the same tab.',
-    flow_state_not_found:
-      'This sign-in has already been used or expired. Start a new sign-in from SpaceMind.',
-    flow_state_expired:
-      'This sign-in expired. Start a new sign-in from SpaceMind.',
-    bad_code_verifier:
-      'Another sign-in replaced this attempt. Close other SpaceMind login tabs and start one new sign-in.',
-    AuthRetryableFetchError:
-      'The login service could not be reached. Check your connection and start sign-in again.',
-    AuthInvalidTokenResponseError:
-      'The login service returned an incomplete session. Please share this error code so we can investigate.',
-  };
-  // Never echo query-string error identifiers or provider messages.
-  const safeCode = Object.hasOwn(messages, code) ? code : 'unknown';
-  return (
-    (messages[safeCode] ||
-      'SpaceMind could not finish signing you in. Please share the error code below.') +
-    ' [AUTH: ' +
-    safeCode +
-    ']'
-  );
-}
-const ready = (async () => {
-  const isCallback = Boolean(
-    callbackValue('code') ||
-    callbackValue('error') ||
-    callbackValue('error_code') ||
-    callbackValue('error_description'),
-  );
-  if (!isCallback) return;
-  try {
-    const { error: initialError } = await client.auth.initialize();
-    if (initialError) throw initialError;
-    if (
-      callbackValue('error') ||
-      callbackValue('error_code') ||
-      callbackValue('error_description')
-    )
-      throw {
-        code:
-          callbackValue('error_code') ||
-          callbackValue('error') ||
-          'provider_error',
-      };
-    const code = callbackValue('code');
-    if (code) {
-      const flowId = callbackValue('sb_flow_id');
-      const { data, error } = await client.auth.exchangeCodeForSession(
-        code,
-        flowId ? { flowId } : undefined,
-      );
-      if (error) throw error;
-      if (!data?.session) throw { code: 'session_missing' };
-    }
-  } catch (error) {
-    window.SpaceMindAuthError = callbackMessage(error);
-  } finally {
-    const clean = new URL(location.href);
-    for (const key of [
-      'code',
-      'sb_flow_id',
-      'error',
-      'error_code',
-      'error_description',
-    ])
-      clean.searchParams.delete(key);
-    clean.hash = '';
-    history.replaceState(history.state, '', clean.href);
-  }
-})();
-// Startup and concurrent library requests share one guest signup. Explicit
-// OAuth and logout requests never create an anonymous identity first.
+
 let sessionReady;
 async function restoreWorkspace() {
-  if (window.SpaceMindAuthError) fail(window.SpaceMindAuthError, 401);
   const { data, error } = await client.auth.getSession();
   if (error) throw error;
-  if (data?.session) return;
-  const { data: guest, error: guestError } =
-    await client.auth.signInAnonymously({
-      options: { data: { name: 'Researcher' } },
-    });
-  if (
-    guestError?.code === 'anonymous_provider_disabled' ||
-    /anonymous sign-ins? (?:are )?disabled/i.test(guestError?.message || '')
-  ) {
-    const error = new Error('Guest access is unavailable.');
-    error.code = 'anonymous_provider_disabled';
-    throw error;
-  }
-  if (guestError || !guest?.session)
-    fail('Could not start the research session.', 503);
+  if (data?.session) return data.session.user?.is_anonymous === true;
+  const guest = await client.auth.signInAnonymously({
+    options: { data: { name: 'Researcher' } },
+  });
+  return !guest.error && guest.data?.session?.user?.is_anonymous === true;
 }
 const defaults = {
   depth: 'technical',
@@ -142,12 +82,6 @@ function checked({ data, error }) {
       '23514':
         'This content exceeds the allowed size or has invalid fields. Please check it and try again.',
       '42501': 'You do not have access to this item.',
-      email_not_confirmed:
-        'Please confirm your email first. Check your inbox and spam folder, or resend the confirmation below.',
-      invalid_credentials:
-        'Email or password is incorrect. If you registered with Google, use Continue with Google.',
-      over_email_send_rate_limit:
-        'Please wait before requesting another email. Check your inbox and spam folder.',
     };
     fail(messages[error.code] || error.message, status);
   }
@@ -155,7 +89,8 @@ function checked({ data, error }) {
 }
 async function user() {
   const data = checked(await client.auth.getUser());
-  if (!data?.user) fail('Please sign in to continue.', 401);
+  if (data?.user?.is_anonymous !== true)
+    fail('Guest session expired. Refresh to reconnect.', 401);
   return data.user;
 }
 async function profile() {
@@ -204,64 +139,44 @@ async function invoke(name, body, method = 'POST') {
   return data;
 }
 
+// Browser tools stay accessible even if anonymous signup is disabled or offline.
+// No local profile is ever sent to Supabase or used as a server identity.
+let localGuest;
+function localRequest(path, method, body) {
+  localGuest ??= {
+    id: crypto.randomUUID(),
+    name: 'Guest',
+    anonymous: true,
+    localOnly: true,
+    settings: { ...defaults },
+  };
+  if (path === '/auth/me') {
+    if (method === 'PATCH')
+      localGuest = {
+        ...localGuest,
+        name: body.name,
+        settings: { ...defaults, ...body.settings },
+      };
+    if (method === 'GET' || method === 'PATCH') return localGuest;
+  }
+  if (path === '/chats' && method === 'GET') return [];
+  if (path === '/capabilities' && method === 'GET')
+    return { web_search: false };
+  fail('This feature needs a guest connection. Refresh to try again.', 503);
+}
+
 async function request(path, options = {}) {
-  await ready;
   const method = options.method || 'GET',
     body = options.body ? JSON.parse(options.body) : {};
-  if (path === '/auth/oauth') {
-    if (method !== 'POST') fail('Use POST.', 405);
-    if (body.provider !== 'google') fail('Unsupported sign-in provider.');
-    let settings;
-    try {
-      const response = await fetch(__SUPABASE_URL__ + '/auth/v1/settings', {
-        headers: { apikey: __SUPABASE_KEY__ },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) throw new Error();
-      settings = await response.json();
-    } catch {
-      fail(
-        'Unable to check sign-in availability. Please check your connection and try again.',
-      );
-    }
-    if (settings?.external?.google !== true)
-      fail('Google sign-in is unavailable for this workspace.');
-    try {
-      const key = 'spacemind-auth-storage-check';
-      localStorage.setItem(key, '1');
-      if (localStorage.getItem(key) !== '1') throw new Error();
-      localStorage.removeItem(key);
-    } catch {
-      fail(
-        'Your browser is blocking sign-in storage. Allow website data for SpaceMind, then try again. [AUTH: storage_unavailable]',
-      );
-    }
-    const result = checked(
-      await client.auth.signInWithOAuth({
-        provider: body.provider,
-        options: {
-          redirectTo: location.origin + '/',
-          queryParams: { prompt: 'select_account' },
-          skipBrowserRedirect: true,
-        },
-      }),
-    );
-    if (!result?.url)
-      fail('Google sign-in could not be started. Please try again.', 502);
-    const target = new URL(result.url);
-    if (target.origin !== new URL(__SUPABASE_URL__).origin)
-      fail('Unexpected sign-in destination.');
-    location.assign(target.href);
-    return { ok: true };
+  if (path.startsWith('/auth/') && path !== '/auth/me')
+    fail('SpaceMind uses guest access only.', 404);
+  if (path === '/learning-paths') {
+    const r = await fetch('/assets/learning_paths.json');
+    if (!r.ok) fail('Learning paths are unavailable.');
+    return r.json();
   }
-  if (path === '/auth/logout') {
-    if (options.method && method !== 'POST') fail('Use POST.', 405);
-    checked(await client.auth.signOut({ scope: 'local' }));
-    sessionReady = null;
-    return { ok: true };
-  }
-  sessionReady ??= restoreWorkspace();
-  await sessionReady;
+  sessionReady ??= restoreWorkspace().catch(() => false);
+  if (!(await sessionReady)) return localRequest(path, method, body);
   if (path === '/auth/me') {
     if (method === 'GET') return profile();
     if (method === 'PATCH') {
@@ -593,7 +508,8 @@ async function request(path, options = {}) {
   if (path === '/ask') {
     if (!options.onEvent) return invoke('research', body);
     const session = checked(await client.auth.getSession())?.session;
-    if (!session) fail('Please sign in to continue.', 401);
+    if (session?.user?.is_anonymous !== true)
+      fail('Guest session expired. Refresh to reconnect.', 401);
     const response = await fetch(__SUPABASE_URL__ + '/functions/v1/research', {
       method: 'POST',
       signal: options.signal,
@@ -610,11 +526,6 @@ async function request(path, options = {}) {
   if (path === '/capabilities') return invoke('research', undefined, 'GET');
   if (path === '/library')
     return allRows('paper_library', (q) => q.order('doc_id'));
-  if (path === '/learning-paths') {
-    const r = await fetch('/assets/learning_paths.json');
-    if (!r.ok) fail('Learning paths are unavailable.');
-    return r.json();
-  }
   if (path === '/export') {
     const [p, chats, messages] = await Promise.all([
       profile(),
@@ -650,10 +561,6 @@ async function request(path, options = {}) {
 }
 client.auth.onAuthStateChange((event) => {
   // Never await an auth method inside this callback (SDK locks can deadlock).
-  if (event === 'PASSWORD_RECOVERY') {
-    window.SpaceMindRecoveryPending = true;
-    setTimeout(() => window.dispatchEvent(new Event('spacemind-recovery')), 0);
-  }
   if (event === 'SIGNED_OUT')
     setTimeout(
       () => window.dispatchEvent(new Event('spacemind-signed-out')),

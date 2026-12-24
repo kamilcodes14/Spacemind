@@ -5,13 +5,13 @@ The workspace and paper migrations and three Edge Functions were installed in th
 
 ## 1. Configure Auth
 
-The web client restores a saved Supabase session first. A new visitor starts a private guest workspace if the project already permits anonymous sign-ins. The data is stored on the server under that identity. Clearing site data can remove access to guest work. Keep account-level quotas and row-level security in place.
+SpaceMind opens directly as a guest. The client does not initiate Google sign-in or exchange account callbacks. Existing account sessions remain separate. The app restores a previous anonymous session or asks Supabase to create a private guest. Clearing browser data can remove access to saved work.
 
-If Supabase reports that guest access is disabled, the startup screen offers Google sign-in. The client checks provider availability before redirecting. An outage or rejected callback must not silently create a new identity. The current guest-first interface has no email registration or Apple sign-in form.
+For server features, enable anonymous sign-ins on the authorized project and keep row-level security, quotas and abuse protections in place. Allow only the intended frontend origins in the Edge Functions. Provider settings are managed separately from the app.
 
-For an authorized test project, use the exact frontend origin with a trailing slash for the return URL. Google redirects to the project's Supabase Auth callback. The app completes the PKCE exchange in the browser that started it, removes callback parameters and displays only known error codes. Sign out from Settings on a signed-in device. Never put provider secrets in the browser.
+If a guest connection is unavailable, visitors can use browser-based Mission Lab tools and learning paths. The browser-only workspace cannot access cloud data. Its preferences reset on refresh.
 
-Run `node --test tests/supabase/session-startup.test.mjs` to check guest startup, session reuse and OAuth callbacks with the bundled SDK and mocked responses. Live provider settings remain a separate check. See the [Supabase Google guide](https://supabase.com/docs/guides/auth/social-login/auth-google) and [redirect URL guide](https://supabase.com/docs/guides/auth/redirect-urls).
+Run `node --test tests/supabase/session-startup.test.mjs` to test guest startup, session reuse, blocked account callbacks and browser-only access against mocked responses.
 
 ## 2. Add backend secrets
 
@@ -75,7 +75,7 @@ Research and account functions require a user JWT and independently validate the
 
 Supabase Free projects can pause after one week of inactivity. Edge Functions can have cold starts and execution limits. This removes dependency on Render's sleeping Python process; it is not a guarantee of permanently warm or unlimited hosting. No paid upgrade or keepalive automation is included.
 
-After configuring secrets, test session restoration, guest access or configured Google sign-in, two users' isolated chat histories, a cited Web answer, paper import/search, settings, password reset and deletion. Automated tests use synthetic provider responses and do not verify the validity of your private provider keys.
+After configuring secrets, test session restoration, guest access, two users' isolated chat histories, a cited Web answer, paper import/search, settings, password reset and deletion. Automated tests use synthetic provider responses and do not verify the validity of your private provider keys.
 
 ## Tier 1 evidence pipeline
 

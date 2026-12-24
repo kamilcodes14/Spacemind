@@ -12,7 +12,7 @@
 ## Available on `main`
 
 ### Research workspace
-- Supabase session restoration and guest access, with a Google sign-in option when guest access is disabled and the provider is configured.
+- Guest access without an account. Private Supabase guest sessions power online features. Mission Lab and learning paths open even when anonymous signup is unavailable.
 - Private conversations and saved chat history, with search, rename, pin, delete, and JSON export.
 - Per-account settings for appearance, research preferences, and privacy.
 - Auto, Web, and Papers research modes, with Simple and Technical explanations.
