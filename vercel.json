@@ -1,5 +1,10 @@
 {
   "framework": null,
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  },
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "headers": [
