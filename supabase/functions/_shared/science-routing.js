@@ -6,6 +6,10 @@ const ORBIT_KINDS = ['orbital_period', 'orbital_velocity', 'escape_velocity'];
 const CHECKED_KINDS = [...ORBIT_KINDS, 'hohmann', 'unit_conversion'];
 const NUMBER = String.raw`-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:e[+-]?\d+)?`;
 const UNIT = String.raw`R_(?:Earth|Moon|Mars|Sun)|km\/s|m\/s|km|kg|AU|au|min|day|yr|rad|deg|m|s|h|g|t`;
+const DISTANCE = new RegExp(
+  '(?<![\\w.,−])(' + NUMBER + ')\\s*(?:km|kilomet(?:re|er)s?)\\b(?!\\s*[/^²³])',
+  'gi',
+);
 const toNumber = (text) => Number(text.replace(/,/g, ''));
 const numbersIn = (text) =>
   (text.match(new RegExp(NUMBER, 'gi')) || []).map(toNumber);
@@ -21,7 +25,10 @@ const SURFACE = /\b(?:from|at)\b.{0,20}\bsurface\b|\bsurface of\b/i;
 
 function kindsIn(question) {
   return [
-    ['orbital_period', /\borbital period\b|\bperiod of\b.{0,60}\borbit\b/i],
+    [
+      'orbital_period',
+      /\borbital period\b|\bperiod (?:of|for)\b.{0,60}\borbit\b/i,
+    ],
     ['orbital_velocity', /\borbital (?:velocity|speed)\b/i],
     ['escape_velocity', /\bescape (?:velocity|speed)\b/i],
     ['hohmann', /\bhohmann\b/i],
@@ -99,12 +106,15 @@ export function parseCalculationRequest(question) {
   );
   if (!command && !/\bwhat(?:\s+is|['’]s)\b/i.test(question)) return null;
   if (NAMED_ORBIT.test(question)) return null;
+  if (kind !== 'unit_conversion' && /[−–]\s*\d|\d\s*[-–]\s*\d/.test(question))
+    return { ask: clarificationFor(kind) };
   const numbers = numbersIn(question);
 
   if (kind === 'unit_conversion') {
+    if (/[−–]\s*\d/.test(question)) return { ask: CLARIFY.conversion };
     const full = question.match(
       new RegExp(
-        `\\b[Cc]onvert\\s+(${NUMBER})\\s*(${UNIT})\\s+(?:to|into|in)\\s+(${UNIT})(?![\\w/^])`,
+        `\\b[Cc]onvert\\s+(${NUMBER})\\s*(${UNIT})\\s+(?:to|into|in)\\s+(${UNIT})(?![\\w/^²³])`,
       ),
     );
     if (full && numbers.length === 1) {
@@ -126,13 +136,10 @@ export function parseCalculationRequest(question) {
     return partial ? { ask: CLARIFY.conversion } : null;
   }
 
-  const distances = [
-    ...question.matchAll(
-      new RegExp(`(${NUMBER})\\s*(?:km|kilomet(?:re|er)s?)\\b(?![/^])`, 'gi'),
-    ),
-  ];
+  const distances = [...question.matchAll(DISTANCE)];
   // Other units or extra numbers need interpretation: never guess here.
-  if (distances.length !== numbers.length) return null;
+  if (distances.length !== numbers.length)
+    return { ask: kind === 'hohmann' ? CLARIFY.hohmann : CLARIFY.location };
   const bodies = bodiesIn(question);
   if (bodies.length > 1) return null;
 
@@ -206,6 +213,7 @@ export function resumeCalculation(reply, history) {
 
 /** Accept the common envelope shapes models produce. Values are never added. */
 export function normalizeTool(route) {
+  if (!route || typeof route !== 'object') return null;
   const raw = route.tool && typeof route.tool === 'object' ? route.tool : route;
   const kind =
     raw.kind ?? (typeof route.tool === 'string' ? route.tool : route.kind);
@@ -222,6 +230,15 @@ export function normalizeTool(route) {
   const source = params ?? parameters ?? flat;
   if (!source || typeof source !== 'object') return route.tool;
   const clean = { ...source };
+  for (const key of ['altitude', 'radius', 'start', 'end']) {
+    const alias = clean[key + '_km'];
+    if (
+      alias !== undefined &&
+      clean[key] !== undefined &&
+      toNumber(String(alias)) !== toNumber(String(clean[key]))
+    )
+      return null;
+  }
   for (const key of ['altitude', 'radius', 'start', 'end'])
     if (clean[`${key}_km`] !== undefined && clean[key] === undefined)
       clean[key] = clean[`${key}_km`];
@@ -234,31 +251,77 @@ export function normalizeTool(route) {
   return { kind, params: clean };
 }
 
-/** True unless a deterministic payload contains inputs the user never stated. */
-export function isGrounded(tool, question, history = []) {
-  if (!CHECKED_KINDS.includes(tool?.kind) || !tool.params) return true;
-  const said = [...history.slice(-6).map((m) => m.question), question].join(
-    '\n',
-  );
-  const numbers = numbersIn(said);
+// Short replies to our own clarifications are handled by resumeCalculation.
+// Other history can describe different bodies, units and measurements.
+export function isGrounded(tool, question) {
+  if (!CHECKED_KINDS.includes(tool?.kind)) return true;
+  if (!tool.params || Array.isArray(tool.params)) return false;
+  const requested = kindsIn(question);
+  if (requested.length !== 1 || requested[0] !== tool.kind) return false;
   const p = tool.params;
-  const stated = ['altitude', 'radius', 'start', 'end', 'value']
-    .filter((key) => p[key] !== undefined)
-    .every(
-      (key) =>
-        numbers.includes(p[key]) ||
-        (p[key] === GEO_ALTITUDE_KM && GEO.test(said)) ||
-        (key === 'altitude' && p[key] === 0 && SURFACE.test(said)),
+  if (tool.kind === 'unit_conversion') {
+    if (/[−–]\s*\d/.test(question)) return false;
+    const match = question.match(
+      new RegExp(
+        '(?<![\\w.,−])(' +
+          NUMBER +
+          ')\\s*(' +
+          UNIT +
+          ')\\s+(?:into|to|in)\\s+(' +
+          UNIT +
+          ')(?![\\w/^²³])',
+      ),
     );
-  if (!stated) return false;
-  // LEO, MEO, GTO and GEO are Earth orbits by definition.
-  const bodies = [
-    ...bodiesIn(said),
-    ...(NAMED_ORBIT.test(said) ? ['Earth'] : []),
-  ];
-  if (p.body !== undefined && !bodies.includes(p.body)) return false;
-  if (p.altitude > 0 && RADIUS.test(said) && !ALTITUDE.test(said)) return false;
-  if (p.radius !== undefined && ALTITUDE.test(said) && !RADIUS.test(said))
+    const unit = (u) => (u === 'au' ? 'AU' : u);
+    return Boolean(
+      match &&
+      numbersIn(question).length === 1 &&
+      toNumber(match[1]) === p.value &&
+      unit(match[2]) === p.from &&
+      unit(match[3]) === p.to,
+    );
+  }
+  if (
+    /\b(?:elliptic\w*|eccentric\w*|apoapsis|periapsis|compare|versus|not|never)\b/i.test(
+      question,
+    ) ||
+    /[−–]\s*\d|\d\s*[-–]\s*\d/.test(question)
+  )
     return false;
-  return true;
+  const bodies = new Set(bodiesIn(question));
+  if (NAMED_ORBIT.test(question)) bodies.add('Earth');
+  if (bodies.size !== 1 || !bodies.has(p.body)) return false;
+  if (p.unit !== undefined && p.unit !== 'km') return false;
+  if (p.units !== undefined && p.units !== 'km') return false;
+  const distances = [...question.matchAll(DISTANCE)];
+  if (distances.length !== numbersIn(question).length) return false;
+  const values = distances.map((match) => toNumber(match[1]));
+  if (GEO.test(question)) {
+    if (question.search(GEO) < (distances[0]?.index ?? Infinity))
+      values.unshift(GEO_ALTITUDE_KM);
+    else values.push(GEO_ALTITUDE_KM);
+  }
+  if (tool.kind === 'hohmann')
+    return (
+      !RADIUS.test(question) &&
+      (ALTITUDE.test(question) || GEO.test(question)) &&
+      values.length === 2 &&
+      values[0] === p.start &&
+      values[1] === p.end
+    );
+  if (values.length === 0)
+    return (
+      tool.kind === 'escape_velocity' &&
+      p.altitude === 0 &&
+      SURFACE.test(question)
+    );
+  if (values.length !== 1) return false;
+  if (RADIUS.test(question))
+    return !ALTITUDE.test(question) && p.radius === values[0];
+  return (
+    p.altitude === values[0] &&
+    (ALTITUDE.test(question) ||
+      GEO.test(question) ||
+      values[0] < BODIES[p.body].radius)
+  );
 }

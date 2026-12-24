@@ -1,5 +1,7 @@
 export function csv(rows) {
   if (!Array.isArray(rows) || !rows.length) return '';
+  if (rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row)))
+    throw new TypeError('CSV export requires a table of named columns.');
   const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))];
   const cell = (value) => {
     let s =
@@ -13,7 +15,9 @@ export function csv(rows) {
   };
   return [
     keys.map(cell).join(','),
-    ...rows.map((row) => keys.map((k) => cell(row[k])).join(',')),
+    ...rows.map((row) =>
+      keys.map((k) => cell(Object.hasOwn(row, k) ? row[k] : null)).join(','),
+    ),
   ].join('\r\n');
 }
 export function notebook({

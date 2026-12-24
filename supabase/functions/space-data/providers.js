@@ -4,16 +4,24 @@ const endpoints={horizons:'https://ssd.jpl.nasa.gov/api/horizons.api',mast:'http
 // Bounded responses, request timeouts, and fixed upstream hosts. Never proxy user URLs.
 async function get(url,fetcher,options={}){
  const response=await fetcher(url,{...options,signal:AbortSignal.timeout(25000),headers:{Accept:'application/json',...options.headers}});
- if(!response.ok)throw new HttpError(response.status===429?429:503,'This data source is temporarily unavailable. Please try again later.');
+ if(!response.ok||!response.body)throw new HttpError(response.status===429?429:503,'This data source is temporarily unavailable. Please try again later.');
  const reader=response.body.getReader();let size=0,text='';const decoder=new TextDecoder();
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>3_000_000){await reader.cancel();throw new HttpError(503,'The data source returned too much data. Narrow your query.');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();
  try{return JSON.parse(text.replace(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,token=>/^-?\d{16,}$/.test(token)?JSON.stringify(token):token));}catch{throw new HttpError(503,'The data source returned an unreadable response.');}
 }
 export function parseHorizons(data){
- if(data.error||typeof data.result!=='string')throw new HttpError(422,'No ephemeris matched. Check target, observer and time coverage.');
- const segment=data.result.split('$$SOE')[1]?.split('$$EOE')[0];if(!segment)throw new HttpError(422,'No unambiguous ephemeris matched. Use a numeric NAIF target ID.');
- const rows=segment.trim().split('\n').filter(Boolean).map(line=>{const c=line.split(',').map(v=>v.trim());return {jd_ut:Number(c[0]),calendar_ut:c[1],x_km:Number(c[2]),y_km:Number(c[3]),z_km:Number(c[4]),vx_km_s:Number(c[5]),vy_km_s:Number(c[6]),vz_km_s:Number(c[7])};});
- if(!rows.length||rows.some(r=>Object.entries(r).some(([k,v])=>k!=='calendar_ut'&&!Number.isFinite(v))))throw new HttpError(503,'The ephemeris format changed. Please try again later.');
+ if(!data||data.error||typeof data.result!=='string')throw new HttpError(422,'No ephemeris matched. Check target, observer and time coverage.');
+ const parts=data.result.split('$$SOE');
+ if(parts.length!==2||parts[1].split('$$EOE').length!==2)
+   throw new HttpError(422,'No complete, unambiguous ephemeris matched. Check the NAIF target ID.');
+ const rows=parts[1].split('$$EOE')[0].trim().split('\n').map(line=>{
+   const fields=line.split(',').map(v=>v.trim());
+   const [jd_ut,x_km,y_km,z_km,vx_km_s,vy_km_s,vz_km_s]=[0,2,3,4,5,6,7].map(i=>finite(fields[i]));
+   const vector={jd_ut,x_km,y_km,z_km,vx_km_s,vy_km_s,vz_km_s};
+   if(!fields[1]||Object.values(vector).includes(null))
+     throw new HttpError(503,'The ephemeris vector is incomplete. Please try again later.');
+   return {...vector,calendar_ut:fields[1]};
+ });
  return {rows,raw:data.result,signature:data.signature};
 }
 function normalizeNoaaRows(data) {
@@ -24,7 +32,11 @@ function normalizeNoaaRows(data) {
  }
  return data.filter(row=>row&&typeof row==='object'&&!Array.isArray(row));
 }
-function finite(value) { const n=Number(value); return value!==null&&value!==''&&Number.isFinite(n)?n:null; }
+function finite(value) {
+ if(typeof value==='number') return Number.isFinite(value)?value:null;
+ if(typeof value!=='string'||!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[Ee][-+]?\d+)?$/.test(value.trim())) return null;
+ return Number.isFinite(Number(value))?Number(value):null;
+}
 function recent(rows,count) { return rows.slice(-count); }
 export async function queryProvider(input,fetcher=fetch,env={}){
  let tool;try{tool=validateTool(input);}catch(e){throw new HttpError(422,e.message);}const {kind,params:p}=tool;
@@ -64,10 +76,31 @@ export async function queryProvider(input,fetcher=fetch,env={}){
   const u=new URL('https://api.nasa.gov/neo/rest/v1/feed');
   u.search=new URLSearchParams({start_date:p.start_date,end_date:p.end_date,api_key:key}).toString();
   const data=await get(u.href,fetcher);
-  const rows=Object.entries(data.near_earth_objects||{}).flatMap(([date,asteroids])=>(Array.isArray(asteroids)?asteroids:[]).map(a=>{
-    const approach=(a.close_approach_data||[]).find(x=>x.close_approach_date===date)||a.close_approach_data?.[0];
-    return {date,id:String(a.id),name:a.name,estimated_diameter_min_m:a.estimated_diameter?.meters?.estimated_diameter_min,estimated_diameter_max_m:a.estimated_diameter?.meters?.estimated_diameter_max,potentially_hazardous_asteroid:Boolean(a.is_potentially_hazardous_asteroid),close_approach_utc:approach?.close_approach_date_full||approach?.close_approach_date,miss_distance_km:approach?.miss_distance?.kilometers,relative_velocity_km_s:approach?.relative_velocity?.kilometers_per_second,source:a.nasa_jpl_url};
-  }));
+  const feed=data?.near_earth_objects;
+  const invalid=()=>new HttpError(503,'NASA returned incomplete close-approach records. Please retry later.');
+  if(!feed||typeof feed!=='object'||Array.isArray(feed)) throw invalid();
+  const rows=Object.entries(feed).flatMap(([date,asteroids])=>{
+    if(!Array.isArray(asteroids)||!/^\d{4}-\d\d-\d\d$/.test(date)||date<p.start_date||date>p.end_date) throw invalid();
+    return asteroids.map(a=>{
+      const approach=Array.isArray(a?.close_approach_data) &&
+        a.close_approach_data.find(x=>x?.close_approach_date===date);
+      if(!approach||!a.id||typeof a.name!=='string') throw invalid();
+      const meters=a.estimated_diameter?.meters;
+      const hazard=a.is_potentially_hazardous_asteroid;
+      const source=typeof a.nasa_jpl_url==='string' && /^https:\/\/ssd\.jpl\.nasa\.gov\//.test(a.nasa_jpl_url)
+        ? a.nasa_jpl_url : null;
+      return {
+        date,id:String(a.id),name:a.name,
+        estimated_diameter_min_m:finite(meters?.estimated_diameter_min),
+        estimated_diameter_max_m:finite(meters?.estimated_diameter_max),
+        potentially_hazardous_asteroid:typeof hazard==='boolean'?hazard:null,
+        close_approach_utc:approach.close_approach_date_full||date,
+        miss_distance_km:finite(approach.miss_distance?.kilometers),
+        relative_velocity_km_s:finite(approach.relative_velocity?.kilometers_per_second),
+        source
+      };
+    });
+  });
   return {kind,provider:'NASA NeoWs / JPL',source:'https://api.nasa.gov/neo/rest/v1/feed',retrieved_at,request:p,rows:rows.slice(0,500),note:'Close-approach forecasts, not live tracking or impact predictions. Hazard designation is a catalog classification, not a collision forecast. Estimated diameter is a range. Values and close-approach times come from NASA records.'};
  }
  if(kind==='weather'||kind==='space-weather'){
@@ -97,17 +130,23 @@ export async function queryProvider(input,fetcher=fetch,env={}){
   try{const nasaKey=env.NASA_API_KEY;const nasaUrl=new URL(cmeEndpoint);nasaUrl.search=new URLSearchParams({startDate:start,endDate:end,...(nasaKey?{api_key:nasaKey}:{api_key:'DEMO_KEY'})}).toString();const data=await get(nasaUrl.href,fetcher);if(!Array.isArray(data))throw new Error('Invalid CME response');rows.cmes=data;}
   catch{try{const data=await get(cmeSource,fetcher);if(!Array.isArray(data))throw new Error('Invalid CME response');rows.cmes=data;cmeEndpoint=cmeSource;warnings.push('NASA API gateway unavailable; using the NASA CCMC DONKI public endpoint.');}catch{warnings.push('NASA CME catalog is unavailable.');}}
   if(!Object.keys(rows).length)throw new HttpError(503,'Space-weather data is temporarily unavailable.');
-  const latest=(name,fields)=>{const list=rows[name]||[];for(let i=list.length-1;i>=0;i--){const r=list[i];if(fields.some(k=>finite(r?.[k])!==null))return r;}return null;};
+  const latest=(name,fields)=>{
+    const records=(rows[name]||[]).filter(r=>fields.some(k=>finite(r?.[k])!==null));
+    const time=r=>Date.parse(r.time_tag||r.time_tag_utc||r.time)||0;
+    return records.sort((a,b)=>time(b)-time(a))[0]??null;
+  };
   const plasma=latest('plasma',['speed','density','temperature']);
   const mag=latest('mag',['bt','bz_gsm','bz','bx_gsm','by_gsm']);
   const kp=latest('kp',['kp_index','estimated_kp','Kp','kp']);
   const normalized={
    flares:rows.flares||[],alerts:rows.alerts||[],cmes:rows.cmes||[],
-   plasma:plasma?{time_tag:plasma.time_tag||plasma.time_tag_utc||null,speed_km_s:finite(plasma.speed),density_cm3:finite(plasma.density),temperature_k:finite(plasma.temperature)}:null,
-   mag:mag?{time_tag:mag.time_tag||mag.time_tag_utc||null,bt_nt:finite(mag.bt),bz_gsm_nt:finite(mag.bz_gsm??mag.bz),bx_gsm_nt:finite(mag.bx_gsm),by_gsm_nt:finite(mag.by_gsm)}:null,
-   kp:kp?{time_tag:kp.time_tag||kp.time_tag_utc||null,value:finite(kp.kp_index??kp.estimated_kp??kp.Kp??kp.kp)}:null
+   plasma:plasma?{time_tag:plasma.time_tag||plasma.time_tag_utc||plasma.time||null,speed_km_s:finite(plasma.speed),density_cm3:finite(plasma.density),temperature_k:finite(plasma.temperature)}:null,
+   mag:mag?{time_tag:mag.time_tag||mag.time_tag_utc||mag.time||null,bt_nt:finite(mag.bt),bz_gsm_nt:finite(mag.bz_gsm??mag.bz),bx_gsm_nt:finite(mag.bx_gsm),by_gsm_nt:finite(mag.by_gsm)}:null,
+   kp:kp?{time_tag:kp.time_tag||kp.time_tag_utc||kp.time||null,value:finite(kp.kp_index??kp.estimated_kp??kp.Kp??kp.kp)}:null
   };
-  const freshness=Object.fromEntries(Object.entries({plasma:30,mag:30,kp:180,flares:1440}).map(([feed,limit])=>{const parsed=timestamps[feed]?Date.parse(timestamps[feed]):NaN;const age=Number.isFinite(parsed)?Math.max(0,Math.round((Date.now()-parsed)/60000)):null;return [feed,{age_minutes:age,stale:age===null||age>limit,threshold_minutes:limit}];}));
+  // Age must belong to the row with data, not a newer empty sample.
+  for(const name of ['plasma','mag','kp']) timestamps[name]=normalized[name]?.time_tag??null;
+  const freshness=Object.fromEntries(Object.entries({plasma:30,mag:30,kp:180,flares:1440}).map(([feed,limit])=>{const parsed=timestamps[feed]?Date.parse(timestamps[feed]):NaN;const age=Number.isFinite(parsed)&&parsed<=Date.now()?Math.ceil((Date.now()-parsed)/60000):null;return [feed,{age_minutes:age,stale:age===null||age>limit,threshold_minutes:limit}];}));
   const result={kind,provider:'NOAA SWPC + NASA CCMC DONKI',source:endpoints.weather,sources:{noaa:endpoints.weather,cmes:cmeEndpoint},retrieved_at,observed_at:timestamps,freshness,rows,warnings,latest:normalized,note:'NOAA records are observations, not forecasts. Source observation timestamps are retained per feed; retrieval time does not guarantee fresh observations. Plasma: speed km/s, density protons/cm³, temperature K. Magnetic field: nT, Bz in GSM coordinates. Kp is a 0–9 geomagnetic index; G1 begins at Kp 5. Solar flare class is separate from geomagnetic storm class. Empty catalogs are not an all-clear.'};
   return result;
  }
