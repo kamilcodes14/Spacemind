@@ -177,6 +177,7 @@ export function validateTool(value) {
   return { kind, params };
 }
 export const scienceInstructions = `For requests to calculate, simulate, visualize, query ephemerides, browse mission data or inspect space weather/launch schedules, use mode="science" and tool={kind,params} with exactly one supported schema below. For orbital_period, orbital_velocity, escape_velocity, orbit, hohmann and unit_conversion, the backend computes the result deterministically; do not calculate or invent numeric results in answer. Include answer: a short introduction that STATES assumptions and units; never claim a calculation ran or invent its output. Missing inputs: use mode="chat" and ask one specific clarification. Never substitute an orbit illustration for a requested numerical calculation.
+Response shape (inputs always go inside tool.params): {"mode":"science","tool":{"kind":"orbital_period","params":{"body":"Earth","radius":7000}},"answer":"..."}.
 Supported tools:
 orbital_period: {body:"Earth"|"Moon"|"Mars"|"Sun",altitude:number OR radius:number}. Supply exactly one: altitude in km above the spherical body's surface, or radius in km from its centre. Circular orbit; use orbit for an ellipse.
 orbital_velocity: {body:"Earth"|"Moon"|"Mars"|"Sun",altitude:number OR radius:number}. Supply exactly one: altitude above surface or radius from centre, in km. Circular-orbit speed; for an elliptical orbit use orbit instead.
@@ -244,7 +245,7 @@ function calculateDeterministicTool(tool) {
         `Circular orbit about a spherical ${p.body}.`,
         'Newtonian two-body model; no oblateness, atmosphere, third bodies, or relativistic effects.',
       ],
-      answer: `Using T = 2π√(r³/μ) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², the circular-orbit period is ${formatNumber(result.periodSeconds)} s (${formatNumber(result.periodMinutes)} min; ${formatNumber(result.periodSeconds / 3600)} h). Assumptions: spherical ${p.body} and an ideal Newtonian two-body orbit; perturbations and atmospheric effects are ignored.`,
+      answer: `Using T = 2π√(r³/μ) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², substituting gives T = 2π√(${formatNumber(result.radiusKm)}³ / ${formatNumber(result.mu)}), so the circular-orbit period is ${formatNumber(result.periodSeconds)} s (${formatNumber(result.periodMinutes)} min; ${formatNumber(result.periodSeconds / 3600)} h). Assumptions: spherical ${p.body} and an ideal Newtonian two-body orbit; perturbations and atmospheric effects are ignored.`,
     };
   }
   if (kind === 'orbital_velocity') {
@@ -266,7 +267,7 @@ function calculateDeterministicTool(tool) {
         `Circular orbit about a spherical ${p.body}.`,
         'Newtonian two-body model; no perturbations or atmospheric drag.',
       ],
-      answer: `Using v = √(μ/r) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², the circular orbital speed is ${formatNumber(result.speedKmS)} km/s (${formatNumber(result.speedKmS * 1000)} m/s). Assumptions: spherical ${p.body}, circular orbit, and an ideal Newtonian two-body model without perturbations or atmospheric drag.`,
+      answer: `Using v = √(μ/r) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², substituting gives v = √(${formatNumber(result.mu)} / ${formatNumber(result.radiusKm)}), so the circular orbital speed is ${formatNumber(result.speedKmS)} km/s (${formatNumber(result.speedKmS * 1000)} m/s). Assumptions: spherical ${p.body}, circular orbit, and an ideal Newtonian two-body model without perturbations or atmospheric drag.`,
     };
   }
   if (kind === 'escape_velocity') {
@@ -288,7 +289,7 @@ function calculateDeterministicTool(tool) {
         `Escape from a spherical ${p.body} to infinity with zero residual speed.`,
         'Newtonian point-mass model; no atmosphere, rotation, or propulsion losses.',
       ],
-      answer: `Using v_escape = √(2μ/r) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², the escape speed is ${formatNumber(result.speedKmS)} km/s (${formatNumber(result.speedKmS * 1000)} m/s). Assumptions: spherical ${p.body}, escape to infinity with zero residual speed, and no atmosphere, rotation, or propulsion losses.`,
+      answer: `Using v_escape = √(2μ/r) with ${radiusStatement(p, result.radiusKm)} and μ = ${formatNumber(result.mu)} km³/s², substituting gives v_escape = √(2 × ${formatNumber(result.mu)} / ${formatNumber(result.radiusKm)}), so the escape speed is ${formatNumber(result.speedKmS)} km/s (${formatNumber(result.speedKmS * 1000)} m/s). Assumptions: spherical ${p.body}, escape to infinity with zero residual speed, and no atmosphere, rotation, or propulsion losses.`,
     };
   }
   if (kind === 'unit_conversion') {

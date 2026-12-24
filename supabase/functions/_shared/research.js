@@ -14,6 +14,13 @@ import {
 } from './evidence-quality.js';
 import { streamCompletion } from './stream.js';
 import { scienceInstructions, toolResult, explicitAsteroidRequest } from './science-tools.js';
+import {
+  clarification,
+  isGrounded,
+  normalizeTool,
+  parseCalculationRequest,
+  resumeCalculation,
+} from './science-routing.js';
 import { HttpError, fetchJSON, safeURL } from './http.js';
 import { queryProvider } from '../space-data/providers.js';
 import { cachedProvider } from './provider-cache.js';
@@ -310,6 +317,15 @@ async function routeConversation(question, history, env, fetcher) {
       return { answer: 'Choose a valid UTC date range of up to seven calendar days, including both dates. You can also set the dates in NASA Live Data.' };
     }
   }
+  const stated = resumeCalculation(question, history) || parseCalculationRequest(question);
+  if (stated?.ask) return { answer: stated.ask, calculationError: true };
+  if (stated) {
+    try {
+      return { science: toolResult(stated) };
+    } catch {
+      return { answer: clarification(question, stated.tool), calculationError: true };
+    }
+  }
   const output = await groq(
     [
       {
@@ -339,14 +355,13 @@ async function routeConversation(question, history, env, fetcher) {
   try {
     const route = JSON.parse(output);
     if (route.mode === 'science') {
+      const tool = normalizeTool(route);
       try {
-        return { science: toolResult(route) };
-      } catch (error) {
-        return {
-          answer:
-            `I need valid inputs to run that calculation: ${error.message} Please specify the missing values and units, or open Mission lab to enter them.`,
-          calculationError: true,
-        };
+        if (!isGrounded(tool, question, history)) throw Error('Unstated input.');
+        return { science: toolResult({ ...route, tool }) };
+      } catch {
+        // Validator messages are internal; ask the user one question instead.
+        return { answer: clarification(question, tool), calculationError: true };
       }
     }
     if (
@@ -450,13 +465,12 @@ export async function research(input, history, deps) {
     return result;
   }
   let query = input.question.slice(0, 600);
-  if (!scoped && isDeterministicCalculationRequest(input.question)) {
+  if (!scoped && (isDeterministicCalculationRequest(input.question) ||
+      parseCalculationRequest(input.question) || resumeCalculation(input.question, history))) {
     const route = await routeConversation(input.question, history, env, fetcher);
     if (route.science) return route.science;
     if (route.calculationError) return chatResult(route.answer);
-    return chatResult(
-      'I need validated inputs before calculating. For period, orbital speed, or escape speed, provide a supported body and an altitude or centre-to-body radius in km. For a Hohmann transfer, provide the body and both circular-orbit altitudes; for a conversion, provide the value and exact source and target units.',
-    );
+    return chatResult(clarification(input.question));
   } else if (!scoped && input.useWeb === null && isDirectAstronomyQuestion(input.question)) {
     // Basic astronomy questions must enter evidence retrieval, not casual chat routing.
     query = input.question.slice(0, 600);

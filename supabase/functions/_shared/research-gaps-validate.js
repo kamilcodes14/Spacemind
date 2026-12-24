@@ -207,6 +207,9 @@ export function buildGapReport({
 
     return {
       description: description.trim(),
+      rationale: gap_type === 'explicit_author_gap'
+        ? 'The cited text identifies an unanswered question or future study. The selected papers alone cannot establish novelty.'
+        : 'The quoted limitation restricts what can be concluded from these papers. Further research is a tentative inference.',
       type: gap_type,
       evidence_strength: strength,
       evidence: checked,
@@ -276,39 +279,23 @@ export function seedAuthorGapCandidatesFromPages(papers) {
       const text = page.text || '';
       const pageNumber = page.page_number ?? page.page;
       if (typeof text !== 'string' || typeof pageNumber !== 'number') continue;
-      const sentences = text.split(/(?<=[.!?])\s+/);
-      for (const sentence of sentences) {
-        if (sentence.length < 40 || sentence.length > 500) continue;
-        if (EXPLICIT_GAP_RE.test(sentence)) {
-          candidates.push({
-            description: sentence.trim().slice(0, 400),
-            type: 'explicit_author_gap',
-            evidence_strength: 'moderate',
-            classification_basis: 'evidence_backed',
-            evidence: [
-              {
-                paper_id: paper.id,
-                page_number: pageNumber,
-                quote: sentence.trim().slice(0, 400),
-              },
-            ],
-          });
-        } else if (LIMITATION_RE.test(sentence) && !EXPLICIT_GAP_RE.test(sentence)) {
-          candidates.push({
-            description: sentence.trim().slice(0, 400),
-            type: 'limitation_derived',
-            evidence_strength: 'low',
-            classification_basis: 'tentative_inference',
-            evidence: [
-              {
-                paper_id: paper.id,
-                page_number: pageNumber,
-                quote: sentence.trim().slice(0, 400),
-              },
-            ],
-          });
-        }
-        if (candidates.length >= 8) return candidates;
+      const sentences = text.split(/(?<=[.!?])\s+|(?=\bG\d{1,3}\b[\s|:])/);
+      for (const raw of sentences) {
+        const quote = raw.trim();
+        if (quote.length < 12 || quote.length > 1000 || !tokens(quote).size) continue;
+        const explicit = EXPLICIT_GAP_RE.test(quote);
+        const listed = /^G\d{1,3}\b[\s|:]/i.test(quote) && /\bgaps?\b/i.test(text);
+        if (!explicit && !listed && !LIMITATION_RE.test(quote)) continue;
+        if (/\b(?:no (?:further research|open questions?|limitations?)|not a limitation|no longer (?:unclear|unresolved))\b/i.test(quote)) continue;
+        if (candidates.some((c) => c.description === quote && c.evidence[0].paper_id === paper.id)) continue;
+        candidates.push({
+          description: quote,
+          type: explicit || listed ? 'explicit_author_gap' : 'limitation_derived',
+          evidence_strength: explicit ? 'moderate' : 'low',
+          classification_basis: explicit ? 'evidence_backed' : 'tentative_inference',
+          evidence: [{ paper_id: paper.id, page_number: pageNumber, quote }],
+        });
+        if (candidates.length >= 50) return candidates;
       }
     }
   }
