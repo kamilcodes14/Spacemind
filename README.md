@@ -12,7 +12,7 @@
 ## Available on `main`
 
 ### Research workspace
-- Account registration and sign-in through Supabase Auth, including email flows and configured OAuth providers.
+- Supabase session restoration and guest access, with a Google sign-in option when guest access is disabled and the provider is configured.
 - Private conversations and saved chat history, with search, rename, pin, delete, and JSON export.
 - Per-account settings for appearance, research preferences, and privacy.
 - Auto, Web, and Papers research modes, with Simple and Technical explanations.

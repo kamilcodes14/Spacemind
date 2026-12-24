@@ -85,9 +85,32 @@ function showAuth(message = 'SpaceMind could not start its anonymous research se
   $('loading').hidden = false;
   $('loadingMessage').textContent = message;
   $('retryStartup').hidden = false;
+  $('sessionSignIn').hidden = true;
 }
 $('retryStartup').onclick = () => location.reload();
+$('sessionSignIn').onclick = async () => {
+  $('sessionSignIn').disabled = true;
+  try {
+    await post('/auth/oauth', { provider: 'google' });
+  } catch (error) {
+    $('loadingMessage').textContent = error.message;
+    $('sessionSignIn').disabled = false;
+  }
+};
+$('sessionSignOut').onclick = async () => {
+  $('sessionSignOut').disabled = true;
+  try {
+    await post('/auth/logout');
+    location.reload();
+  } catch {
+    $('settingsStatus').textContent = 'Sign-out failed. Check your connection and try again.';
+    $('sessionSignOut').disabled = false;
+  }
+};
 const hostedAuth = window.SpaceMindBackend?.provider === 'supabase';
+window.addEventListener('spacemind-signed-out', () => {
+  if (state.user) location.reload();
+});
 
 function applyPreferences(prefs) {
   state.prefs = { ...prefs };
@@ -796,6 +819,11 @@ document
   .forEach((b) => (b.onclick = () => $(b.dataset.close).close()));
 $('settingsBtn').onclick = () => {
   const s = state.user.settings;
+  const signedIn = hostedAuth && state.user.anonymous === false;
+  $('sessionSignOut').hidden = !signedIn;
+  $('sessionNotice').textContent = signedIn
+    ? 'Your saved research belongs to this signed-in account.'
+    : 'Guest work is saved privately on the server. Clearing browser data can remove your access.';
   $('settingName').value = state.user.name;
   $('settingEmail').value = state.user.email || 'Anonymous session';
   $('settingFont').value = s.font_size;
@@ -883,7 +911,7 @@ $('deleteAll').onclick = async () => {
   if (
     !(await askAction({
       title: 'Delete all conversations?',
-      description: 'This permanently deletes every chat in this browser session.',
+      description: 'This permanently deletes every chat in this workspace.',
       confirm: 'Delete all chats',
       danger: true,
     }))
@@ -968,12 +996,11 @@ document.addEventListener('keydown', (e) => {
   try {
     await enterWorkspace(await api('/auth/me'));
   } catch (error) {
-    showAuth(
-      error?.message?.includes('Anonymous')
-        ? 'Anonymous access is not enabled for this SpaceMind project yet. Enable it in Supabase Authentication settings, then retry.'
-        : 'SpaceMind could not connect to its research session. Check your connection and retry.',
-    );
-    console.error('SpaceMind startup failed:', error);
+    const guestDisabled = error?.code === 'anonymous_provider_disabled';
+    showAuth(window.SpaceMindAuthError || (guestDisabled
+      ? 'Guest sessions are unavailable. You can try signing in with Google.'
+      : 'SpaceMind could not connect to its research session. Check your connection and retry.'));
+    $('sessionSignIn').hidden = !hostedAuth || !guestDisabled;
   }
 })();
 
