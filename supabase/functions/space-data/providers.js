@@ -37,6 +37,25 @@ function finite(value) {
  if(typeof value!=='string'||!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[Ee][-+]?\d+)?$/.test(value.trim())) return null;
  return Number.isFinite(Number(value))?Number(value):null;
 }
+// NOAA SCN 26-21: the RTSW feeds include several spacecraft, newest first
+// or last depending on the product. Preserve the active observations only.
+function weatherRecords(name, raw) {
+  let rows = normalizeNoaaRows(raw);
+  if (name === 'alerts') return rows;
+  if (name === 'plasma' || name === 'mag') {
+    rows = rows.filter(row => !('active' in row) || row.active === true);
+    if (name === 'plasma') {
+      rows = rows.map(row => ({
+        ...row,
+        speed: row.proton_speed ?? row.speed,
+        density: row.proton_density ?? row.density,
+        temperature: row.proton_temperature ?? row.temperature,
+      }));
+    }
+  }
+  const time = row => Date.parse(row.time_tag || row.time_tag_utc || row.time || row.begin_time) || 0;
+  return rows.sort((a, b) => time(a) - time(b));
+}
 function recent(rows,count) { return rows.slice(-count); }
 export async function queryProvider(input,fetcher=fetch,env={}){
  let tool;try{tool=validateTool(input);}catch(e){throw new HttpError(422,e.message);}const {kind,params:p}=tool;
@@ -106,9 +125,9 @@ export async function queryProvider(input,fetcher=fetch,env={}){
  if(kind==='weather'||kind==='space-weather'){
   const feeds={
    flares:'/json/goes/primary/xray-flares-7-day.json',
-   plasma:'/products/solar-wind/plasma-7-day.json',
+   plasma:'/json/rtsw/rtsw_wind_1m.json',
    kp:'/products/noaa-planetary-k-index.json',
-   mag:'/products/solar-wind/mag-7-day.json',
+   mag:'/json/rtsw/rtsw_mag_1m.json',
    alerts:'/products/alerts.json'
   };
   const rows={},warnings=[],timestamps={};
@@ -117,7 +136,7 @@ export async function queryProvider(input,fetcher=fetch,env={}){
    try{
     const raw=await get(endpoints.weather+path,fetcher);
     if(!Array.isArray(raw)) throw new Error('Unexpected NOAA response shape');
-    const normalized=name==='alerts'||name==='flares'?raw:normalizeNoaaRows(raw);
+    const normalized=weatherRecords(name,raw);
     if(!Array.isArray(normalized)) throw new Error('Unexpected NOAA response shape');
     rows[name]=name==='flares'?recent(normalized,30):name==='alerts'?normalized.slice(0,10):recent(normalized,name==='kp'?24:120);
     const last=rows[name].slice().reverse().find(r=>r&&typeof r==='object');
@@ -130,6 +149,9 @@ export async function queryProvider(input,fetcher=fetch,env={}){
   try{const nasaKey=env.NASA_API_KEY;const nasaUrl=new URL(cmeEndpoint);nasaUrl.search=new URLSearchParams({startDate:start,endDate:end,...(nasaKey?{api_key:nasaKey}:{api_key:'DEMO_KEY'})}).toString();const data=await get(nasaUrl.href,fetcher);if(!Array.isArray(data))throw new Error('Invalid CME response');rows.cmes=data;}
   catch{try{const data=await get(cmeSource,fetcher);if(!Array.isArray(data))throw new Error('Invalid CME response');rows.cmes=data;cmeEndpoint=cmeSource;warnings.push('NASA API gateway unavailable; using the NASA CCMC DONKI public endpoint.');}catch{warnings.push('NASA CME catalog is unavailable.');}}
   if(!Object.keys(rows).length)throw new HttpError(503,'Space-weather data is temporarily unavailable.');
+  // Older clients expect array-valued chart series during partial outages.
+  rows.plasma ??= [];
+  rows.mag ??= [];
   const latest=(name,fields)=>{
     const records=(rows[name]||[]).filter(r=>fields.some(k=>finite(r?.[k])!==null));
     const time=r=>Date.parse(r.time_tag||r.time_tag_utc||r.time)||0;
