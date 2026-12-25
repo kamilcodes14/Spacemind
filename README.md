@@ -162,3 +162,9 @@ These results describe the tested commit and its covered paths. They do not prov
 ## Contributing
 
 Changes should include focused regression tests and documentation updates where behavior or limitations change. Keep provider credentials out of source control, preserve account authorization and row-level security, and distinguish mocked tests, live integration checks, and scientific validation in pull requests.
+
+## License
+
+SpaceMind's original source code is licensed under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`). Copyright © 2026 Syed Kamil Taqi Zaidi, to the extent of his rights in the original code.
+
+Third-party dependencies, datasets, papers, images, and other third-party material remain subject to their respective licenses and terms. This license does not grant rights in third-party material that SpaceMind does not own or control.
