@@ -254,6 +254,34 @@ const chatResult = (answer) => ({
   used_web: false,
   warnings: [],
 });
+// Handle direct unit mistakes and requests for already-observed future data.
+// Leave forecasts, historical comparisons and questions about a paper to retrieval.
+export function premiseCorrection(question, today = new Date()) {
+  const text = question.toLowerCase().replace(/[‐‑–—]/g, '-').replace(/\s+/g, ' ').trim();
+  if (
+    /\blight[- ]?years?\b/.test(text) &&
+    !/\b(?:travel\w*|takes?|speed|cross\w*|per|at light speed|delay|ago|flight|light[- ]?seconds?)\b/.test(text) &&
+    (/\blight[- ]?years? (?:is|are|measures?) (?:a )?(?:unit of )?time\b/.test(text) ||
+      /\b(?:seconds?|minutes?|hours?|days?) (?:are |is |there )*(?:in|for|equal to) (?:[\w.]+ ){0,3}light[- ]?years?\b/.test(text) ||
+      /\blight[- ]?years? (?:in|into|to) (?:seconds?|minutes?|hours?|days?)\b/.test(text))
+  ) {
+    return 'A light-year measures distance. Seconds measure time, so there is no direct conversion. For a travel time, divide the distance by the speed. Light in a vacuum takes one Julian year (31,557,600 seconds) to cross one light-year.';
+  }
+  const years = text.match(/\b(?:19|20|21)\d{2}\b/g) || [];
+  if (
+    years.length === 1 && Number(years[0]) > today.getUTCFullYear() &&
+    /\b(?:(?:in|during|from|of|on) (?:20|21)\d{2}\b|(?:20|21)\d{2} (?:[a-z-]+ ){0,3}(?:data release|survey|observations?|measurements?|results?|findings?|discovery)\b)/.test(text) &&
+    !/\b(?:20|21)\d{2} (?:stars?|galaxies|objects?|km|nm|k|au|pc|years?|light[- ]years?)\b/.test(text) &&
+    /\b(?:did|was|were|has|have|reported|concluded|measured|detected|observed|found|showed|revealed)\b/.test(text) &&
+    /\b(?:data release|observations?|measurements?|discover(?:y|ies)|results?|findings?|survey|detected|observed|measure|conclude)\b/.test(text) &&
+    !/\b(?:plan\w*|propos\w*|project\w*|expect\w*|forecast\w*|predict\w*|schedul\w*|simulat\w*|hypothetical|scenario|fiction\w*|could|would|will|might|before|until|by|ngc|ic|hip|hd|bce?|ad)\b/.test(text)
+  ) {
+    return 'As of ' + today.toISOString().slice(0, 10) + ' UTC, ' + years[0] +
+      ' is still in the future. I cannot report results from that year as observations. I can help check earlier published findings or look for planned observations and forecasts.';
+  }
+  return null;
+}
+
 function quickReply(question) {
   const q = question
     .toLowerCase()
@@ -438,7 +466,7 @@ export async function research(input, history, deps) {
   }
   const selected = deps.selectedSources || [];
   const scoped = !!input.paperIds?.length;
-  const quick = !scoped && quickReply(input.question);
+  const quick = !scoped && (premiseCorrection(input.question) || quickReply(input.question));
   if (quick) return chatResult(quick);
   if (!scoped && SPACE_WEATHER_QUESTION.test(input.question)) {
     let weather;

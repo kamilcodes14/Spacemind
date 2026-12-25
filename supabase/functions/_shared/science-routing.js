@@ -108,6 +108,24 @@ export function parseCalculationRequest(question) {
   if (NAMED_ORBIT.test(question)) return null;
   if (kind !== 'unit_conversion' && /[−–]\s*\d|\d\s*[-–]\s*\d/.test(question))
     return { ask: clarificationFor(kind) };
+  // Remove only explicitly labelled, matching body constants. Never silently
+  // substitute our two-body parameters for a different user-supplied model.
+  const [central] = bodiesIn(question);
+  if (central && kind !== 'unit_conversion') {
+    const mu = question.match(new RegExp(
+      String.raw`(?:\bmu|μ)\s*=\s*(${NUMBER})\s*km(?:\^3|³)\s*\/\s*s(?:\^2|²)(?![\w./^])`, 'i',
+    ));
+    const radius = question.match(new RegExp(
+      String.raw`\bradius\s*=\s*(${NUMBER})\s*km\b(?!\s*[/^²³])`, 'i',
+    ));
+    if (mu && radius && /\baltitudes?\b/i.test(question)) {
+      const body = BODIES[central];
+      if (toNumber(mu[1]) !== body.mu || toNumber(radius[1]) !== body.radius)
+        return { ask: 'The supplied constants differ from the built-in ' + central +
+          ' model. Can I use μ = ' + body.mu + ' km³/s² and radius = ' + body.radius + ' km?' };
+      question = question.replace(mu[0], ' ').replace(radius[0], ' ');
+    }
+  }
   const numbers = numbersIn(question);
 
   if (kind === 'unit_conversion') {
@@ -152,7 +170,9 @@ export function parseCalculationRequest(question) {
       distances.length !== 2 ||
       !ALTITUDE.test(question) ||
       RADIUS.test(question) ||
-      !/\bto\b/i.test(between)
+      !(/\bto\b/i.test(between) ||
+        (/\bbetween\b/i.test(question.slice(0, first.index)) &&
+          /^\s*(?:altitude\s+)?and\s*$/i.test(between)))
     )
       return null;
     return {
