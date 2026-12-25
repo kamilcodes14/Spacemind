@@ -122,10 +122,19 @@ function weatherMetric(host, title, value, unit, stamp, status='') {
  const time=document.createElement('small');time.className='sw-time';time.textContent=stamp?'Observed '+stamp:'Observation time unavailable';
  card.append(label,main,units,time);if(status){const note=document.createElement('small');note.className='sw-time';note.textContent=status;card.append(note);}host.append(card);
 }
+export function weatherSeries(rows, key) {
+  return normalizeWeatherRows(rows)
+    .map(row => key === 'Kp'
+      ? row.kp_index ?? row.estimated_kp ?? row.Kp ?? row.kp
+      : row[key])
+    .filter(v => typeof v === 'number' || (typeof v === 'string' && v.trim() !== ''))
+    .map(Number)
+    .filter(Number.isFinite);
+}
 function chart(host,title,rows,key,label,unit) {
  const section=document.createElement('section');section.className='sw-chart';
  const h=document.createElement('h4');h.textContent=title;section.append(h);
- const values=rows.map(r=>Number(r?.[key])).filter(Number.isFinite);
+ const values=weatherSeries(rows, key);
  if(values.length<2){const p=document.createElement('p');p.className='science-note';p.textContent='Not enough valid observations for a historical plot.';section.append(p);host.append(section);return;}
  const w=620,hg=150,pad=12,min=Math.min(...values),max=Math.max(...values),span=max-min||1;
  const points=values.map((v,i)=>[pad+i*(w-2*pad)/(values.length-1),hg-pad-(v-min)*(hg-2*pad)/span]);
@@ -150,11 +159,11 @@ export function renderSpaceWeather(host,data,{el,link}) {
  const plots=document.createElement('div');plots.className='sw-plots';
  chart(plots,'Solar-wind speed · last observations',rows.plasma,'speed','speed','km/s');
  chart(plots,'Proton density · last observations',rows.plasma,'density','density','protons/cm³');
- chart(plots,'Geomagnetic Kp · recent records',normalizeWeatherRows(rows.kp),'Kp','kp_index','index');
+ chart(plots,'Geomagnetic Kp · recent records',rows.kp,'Kp','kp_index','index');
  chart(plots,'Magnetic field strength · recent observations',rows.mag,'bt','Bt','nT');
  chart(plots,'GSM Bz · recent observations',rows.mag,'bz_gsm','Bz','nT');
  host.append(plots);
- const flareRows=(rows.flares||[]).map(r=>({'Begin · UTC':r.begin_time??r.time_tag??'—','Peak · UTC':r.max_time??'—','Class':r.max_class??'—','End · UTC':r.end_time??'—'}));
+ const flareRows=normalizeWeatherRows(rows.flares).map(r=>({'Begin · UTC':r.begin_time??r.time_tag??'—','Peak · UTC':r.max_time??'—','Class':r.max_class??'—','End · UTC':r.end_time??'—'}));
  host.append(el('h4',null,'Solar flare events · NOAA GOES'));
  if(flareRows.length) renderSimpleTable(host,flareRows,el); else host.append(el('p','science-note','No flare records returned. This is not an all-clear.'));
  const freshness=el('p','science-status',`Retrieved ${data.retrieved_at||'unknown'} · UTC. Per-feed observation times are shown above. Retrieval time is not observation time.`);host.append(freshness);
@@ -164,8 +173,8 @@ export function renderSpaceWeather(host,data,{el,link}) {
 }
 function normalizeWeatherRows(value) {
  if(!Array.isArray(value)) return [];
- if(Array.isArray(value[0])) return value.slice(1).map(r=>Object.fromEntries(value[0].map((k,i)=>[k,r[i]])));
- return value;
+ if(Array.isArray(value[0])) return value.slice(1).filter(Array.isArray).map(r=>Object.fromEntries(value[0].map((k,i)=>[k,r[i]])));
+ return value.filter(r => r && typeof r === 'object' && !Array.isArray(r));
 }
 function renderSimpleTable(host,rows,el) {
  const scroll=el('div','science-table-scroll'),table=el('table','science-table'),head=el('thead'),tr=el('tr'),body=el('tbody');

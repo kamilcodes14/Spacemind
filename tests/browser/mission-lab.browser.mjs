@@ -412,7 +412,7 @@ await scenario(
             type: 'application/pdf',
           });
           const pdf = await window.SpaceMindPDFExtract(file);
-          const paper = { id: 'dossier', ...pdf };
+          const paper = { id: 'dossier', ...pdf, title: 'Urban cooling study' };
           // Exercise the fallback with a malformed verifier response and no external calls.
           window.SpaceMindBackend = {
             request: async (path) => {
@@ -469,7 +469,13 @@ await scenario(
         assert.ok(card?.includes('p.' + number + ':'), label);
       }
       assert.equal(result.gapCards.length, 7);
-      assert.ok(result.gapCards.every((card) => /dossier p\.[67]:/.test(card)));
+      for (const card of result.gapCards) {
+        assert.match(card, /Urban cooling study · p\.[67]/);
+        assert.match(card, /Method/i);
+        assert.match(card, /Comparison/i);
+        assert.match(card, /Analysis/i);
+        assert.doesNotMatch(card, /dossier|verified=false|classification_basis/);
+      }
       assert.ok(result.maxOverflow <= 1);
     }
     await page.close();

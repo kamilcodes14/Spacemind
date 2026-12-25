@@ -21,9 +21,9 @@ test('live space-weather questions fetch NOAA observations and ground Groq conte
  const fetcher=async(url,options)=>{
   const u=String(url);upstream.push(u);
   if(u.includes('xray-flares'))return response([{begin_time:'2026-11-20T01:00:00Z',max_time:'2026-11-20T01:05:00Z',max_class:'M1.2'}]);
-  if(u.includes('plasma-7-day'))return response([['time_tag','density','speed','temperature'],['2026-11-20T01:00:00Z','5.5','620','100000']]);
+  if(u.includes('rtsw_wind_1m'))return response([['time_tag','density','speed','temperature'],['2026-11-20T01:00:00Z','5.5','620','100000']]);
   if(u.includes('planetary-k-index'))return response([['time_tag','Kp'],['2026-11-20T00:00:00Z','5.67']]);
-  if(u.includes('mag-7-day'))return response([['time_tag','bz_gsm','bt'],['2026-11-20T01:00:00Z','-7.2','8.1']]);
+  if(u.includes('rtsw_mag_1m'))return response([['time_tag','bz_gsm','bt'],['2026-11-20T01:00:00Z','-7.2','8.1']]);
   if(u.includes('/products/alerts.json'))return response([]);
   if(u.includes('DONKI'))return response([]);
   groqBody=JSON.parse(options.body);
@@ -34,7 +34,7 @@ test('live space-weather questions fetch NOAA observations and ground Groq conte
  assert.ok(r.citations.some(c=>c.origin==='noaa_swpc'));
  assert.ok(groqBody.messages[1].content.includes('5.67'));
  assert.ok(groqBody.messages[1].content.includes('620'));
- assert.ok(upstream.some(u=>u.includes('plasma-7-day')));
+ assert.ok(upstream.some(u=>u.includes('rtsw_wind_1m')));
  assert.ok(upstream.some(u=>u.includes('planetary-k-index')));
 });
 test('live space-weather answers honestly report unavailable NOAA data',async()=>{

@@ -114,7 +114,7 @@ test('NOAA freshness follows the latest valid measurement even after an empty ro
     { kind: 'weather', params: {} },
     async (url) =>
       Response.json(
-        url.includes('plasma-7-day')
+        url.includes('rtsw_wind_1m')
           ? [
               ['time_tag', 'speed'],
               [old, '455'],

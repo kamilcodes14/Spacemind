@@ -437,8 +437,13 @@ function openLab(initialKind) {
   const body = el('div', 'science-lab-body'),
     select = el('select');
   select.setAttribute('aria-label', 'Research tool');
+  const local = window.SpaceMindUI?.browserOnly?.();
+  const browserTools = new Set([
+    'orbit', 'lagrange', 'hohmann', 'rocket', 'spice', 'python',
+    ...Object.keys(advancedDefaults),
+  ]);
   Object.entries(titles)
-    .filter(([k]) => k !== 'mast-products')
+    .filter(([k]) => k !== 'mast-products' && (!local || browserTools.has(k)))
     .forEach(([k, t]) => {
       const o = el('option', null, t);
       o.value = k;
@@ -569,7 +574,8 @@ function openLab(initialKind) {
     );
   }
   open.classList.add('science-open-tool');
-  form.append(shortcuts, select, notice, datePresets, fields, dateStatus, open);
+  if (!local) form.append(shortcuts);
+  form.append(select, notice, datePresets, fields, dateStatus, open);
   body.append(form, output);
   dialog.append(heading, body);
   document.body.append(dialog);
@@ -594,7 +600,8 @@ function openLab(initialKind) {
     output.replaceChildren();
     dialog.remove();
   });
-  if (titles[initialKind]) select.value = initialKind;
+  if (titles[initialKind] && (!local || browserTools.has(initialKind)))
+    select.value = initialKind;
   update();
   dialog.showModal();
 }

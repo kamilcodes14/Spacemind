@@ -12,12 +12,8 @@ import {
   assessDocumentClaim,
   PaperSchemaError,
 } from '../supabase/functions/_shared/paper-intelligence-validate.js';
-import {
-  buildGapReport,
-  seedAuthorGapCandidatesFromPages,
-  ResearchGapValidationError,
-  assessSearchCoverage,
-} from '../supabase/functions/_shared/research-gaps-validate.js';
+import { assessSearchCoverage } from '../supabase/functions/_shared/research-gaps-validate.js';
+import { mountGapFinder } from './gap-finder.js';
 
 /** Matches Paper Library selection limit; never silently truncate. */
 export const MAX_LIBRARY_SELECTION = 6;
@@ -374,45 +370,6 @@ function renderResearchVerification(host, result, scope, assessments) {
       }
       host.append(card);
     }
-  }
-}
-
-function renderGapReport(host, report) {
-  host.append(el('h3', 'Research gap candidates · ' + report.topic));
-  const cov = report.coverage_assessment || {};
-  host.append(
-    el(
-      'p',
-      `Coverage status: ${cov.status || 'unknown'}. ${cov.note || ''} This run is selected-library-only and is not an external literature search; it is insufficient for novelty assessment.`,
-      'notice',
-    ),
-  );
-  if (Array.isArray(cov.reasons) && cov.reasons.length) {
-    for (const r of cov.reasons) host.append(el('p', r, 'science-note'));
-  }
-  for (const c of report.candidates || []) {
-    const card = el('article', null, 'resource-card');
-    card.append(el('p', c.description), el('p', c.rationale, 'science-note'));
-    card.append(
-      el(
-        'p',
-        `type=${c.type} · basis=${c.classification_basis} · strength=${c.evidence_strength} · verified=${c.scientifically_verified}`,
-        'science-note',
-      ),
-    );
-    for (const ev of c.evidence || []) {
-      card.append(
-        el(
-          'p',
-          `${ev.paper_id} p.${ev.page_number}: “${ev.quote}”`,
-          'science-note',
-        ),
-      );
-    }
-    host.append(card);
-  }
-  for (const lim of report.limitations || []) {
-    host.append(el('p', lim, 'science-note'));
   }
 }
 
@@ -1024,9 +981,9 @@ export async function runIntelligenceOnSelection(selectedIds) {
   technical.addEventListener('click', () => startExtraction('technical'));
 }
 
-export async function runGapFinderOnSelection(selectedIds) {
-  assertSelectionLimit(selectedIds);
-  const d = dialog('Research gap finder (selected library only)');
+export async function runGapFinderOnSelection(selectedIds = []) {
+  if (selectedIds.length) assertSelectionLimit(selectedIds);
+  const d = dialog('Research gap finder');
   d.body.textContent = 'Loading papers…';
   try {
     const papers = [];
@@ -1039,68 +996,13 @@ export async function runGapFinderOnSelection(selectedIds) {
         pages: normalizePages(p),
       });
     }
-    if (papers.every((p) => !p.pages.some((x) => (x.text || '').trim()))) {
+    if (papers.length && papers.every((p) => !p.pages.some((x) => (x.text || '').trim()))) {
       throw new Error('Selected papers have no usable extracted text.');
     }
 
-    const topicInput = el('input');
-    topicInput.placeholder = 'Research topic or question';
-    topicInput.value = '';
-    topicInput.maxLength = 200;
-
-    const go = el('button', 'Generate library-only candidates', 'secondary');
-    go.type = 'button';
-    const host = el('div');
-    go.onclick = () => {
-      host.replaceChildren();
-      try {
-        const topic =
-          topicInput.value.trim() ||
-          'Topic limited to selected library papers (not an external search)';
-        const seeds = seedAuthorGapCandidatesFromPages(papers);
-        if (!seeds.length) {
-          throw new Error(
-            'No author-stated future-work / open-question (or clear limitation) sentences found in extracted text.',
-          );
-        }
-        const report = buildGapReport({
-          topic,
-          searched_sources: [],
-          search_date: new Date().toISOString().slice(0, 10),
-          queries: [],
-          papers,
-          candidates: seeds,
-          inaccessible_sources: [],
-        });
-        report.scope = 'selected_library_only';
-        report.novelty_assessment =
-          'insufficient — no external literature search was performed';
-        renderGapReport(host, report);
-      } catch (e) {
-        host.append(el('p', e.message, 'notice'));
-      }
-    };
-
-    d.body.replaceChildren(
-      el(
-        'p',
-        'This workflow only inspects papers already in your library. It does not search external catalogues and cannot support novelty claims. Coverage is recorded as insufficient for literature-wide assessment.',
-        'notice',
-      ),
-      ...papers.flatMap((p) =>
-        extractionWarnings(p, p.pages).map((text) =>
-          el('p', p.title + ' — ' + text, 'notice'),
-        ),
-      ),
-      topicInput,
-      go,
-      host,
-    );
+    mountGapFinder(d.body, papers, request, extractionWarnings);
   } catch (e) {
-    d.body.textContent =
-      e instanceof ResearchGapValidationError || e instanceof Error
-        ? e.message
-        : String(e);
+    d.body.textContent = e instanceof Error ? e.message : String(e);
   }
 }
 
