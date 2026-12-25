@@ -26,3 +26,35 @@
 
 #guestTools { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 20px; }
 #guestTools[hidden] { display: none; }
+
+/* Paper library · gap finder */
+.gap-finder { line-height:1.5; overflow-wrap:anywhere; font-size:14px }
+.gap-panel,.gap-card { background:#ffffff04; border:1px solid #ffffff20; border-radius:14px; padding:20px; margin-bottom:16px; min-width:0 }
+.gap-finder h3,.gap-finder h4 { margin:4px 0 10px; line-height:1.4; font-weight:600 }
+.gap-finder h4 { font-size:16px }
+.gap-finder .gap-note { color:#b3bccd; font-size:13px; margin:6px 0 10px }
+.gap-label { margin:0 0 8px; color:var(--gold); text-transform:uppercase; font-size:11px; font-weight:650; letter-spacing:.09em }
+.gap-finder form { align-items:center; margin:12px 0 }
+.gap-finder form input { flex:1 1 230px; margin:0; background:#0d121a }
+.gap-finder button { margin:0; white-space:normal; font-size:13px }
+.gap-finder details { margin-top:10px; color:#c4d4ef }
+.gap-finder summary { cursor:pointer; font-size:13px; width:fit-content }
+.gap-finder a { color:#a5d9ef; margin-right:12px; font-size:13px; text-underline-offset:3px }
+.gap-finder .gap-cite { color:#b9c8df; font-size:13px; margin-bottom:7px }
+.gap-finder blockquote { margin:10px 0 12px; padding:0 0 0 14px; border-left:2px solid var(--gold); font-size:16px; line-height:1.5 }
+.gap-overview { padding:9px 2px 6px }
+.gap-study { margin:16px 0; padding:16px; background:#799ee20b; border:1px solid #839bc329; border-radius:10px; color:var(--text) }
+.gap-study .gap-label { color:#9ad9cd }
+.gap-study dl { display:grid; grid-template-columns:105px minmax(0,1fr); gap:9px 12px; margin:14px 0 0; font-size:13px }
+.gap-study dt { color:#bed1eb; font-weight:600 }
+.gap-study dd { margin:0; color:#d2d8e3 }
+.gap-provider { display:flex; flex-wrap:wrap; gap:4px; justify-content:space-between; font-size:12px; color:#c2cfe1; padding:4px 0 }
+.gap-record,.gap-standalone,.gap-search-summary { border-top:1px solid #ffffff1c; margin-top:16px; padding-top:14px }
+.gap-search-summary { margin-top:14px }
+@media(max-width:560px){
+  .research-body.gap-finder {padding:12px}
+  .gap-card,.gap-panel,.gap-study {padding:13px}
+  .gap-finder form button {flex:1 1 100%}
+  .gap-study dl {grid-template-columns:1fr;gap:4px}
+  .gap-study dd {margin-bottom:6px}
+}
