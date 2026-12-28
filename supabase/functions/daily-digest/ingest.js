@@ -2,12 +2,12 @@ const clean=s=>s.replace(/<[^>]*>/g,' ').replace(/&(?:amp|lt|gt|quot|apos);|&#(?
  const values={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"};if(values[m])return values[m];const n=m.startsWith('&#x')?parseInt(m.slice(3,-1),16):parseInt(m.slice(2,-1),10);return n>0&&n<=0x10ffff?String.fromCodePoint(n):'';
 }).replace(/\s+/g,' ').trim();
 // arXiv Atom only: bounded input; no general XML entity expansion or remote DTD.
-export function parseArxiv(xml){
+export function parseArxiv(xml,{includeDoi=false}={}){
  if(xml.length>2_000_000||!/<feed\b/.test(xml))throw Error('Invalid archive feed');
  const tag=(s,name)=>clean(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`).exec(s)?.[1]||'');
  return [...xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/g)].map(([,s])=>{
   const id=tag(s,'id').split('/abs/')[1];if(!id||!/^[a-z0-9.\/-]+$/i.test(id))return null;
-  const doi=tag(s,'arxiv:doi');return {...(doi?{doi}:{}),id,doc_id:'arxiv:'+id,title:tag(s,'title').slice(0,500),content:tag(s,'summary').slice(0,6000),authors:[...s.matchAll(/<author>([\s\S]*?)<\/author>/g)].map(([,a])=>tag(a,'name')).slice(0,100),year:Number(tag(s,'published').slice(0,4)),categories:[...s.matchAll(/<category\s[^>]*term="([^"]+)"/g)].map(([,c])=>c),origin:'arxiv_abstract',url:'https://arxiv.org/abs/'+id,arxiv_id:id};
+  const doi=includeDoi&&tag(s,'arxiv:doi');return {...(doi?{doi}:{}),id,doc_id:'arxiv:'+id,title:tag(s,'title').slice(0,500),content:tag(s,'summary').slice(0,6000),authors:[...s.matchAll(/<author>([\s\S]*?)<\/author>/g)].map(([,a])=>tag(a,'name')).slice(0,100),year:Number(tag(s,'published').slice(0,4)),categories:[...s.matchAll(/<category\s[^>]*term="([^"]+)"/g)].map(([,c])=>c),origin:'arxiv_abstract',url:'https://arxiv.org/abs/'+id,arxiv_id:id};
  }).filter(p=>p?.title&&p.content);
 }
 export async function digestRows(fetcher=fetch){

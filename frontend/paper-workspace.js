@@ -255,6 +255,9 @@ function renderPapers(host, items) {
     const card = el('article', null, 'resource-card');
     card.append(
       link(p.url, p.title || 'Paper'),
+      ...(p.archive_url && p.archive_url !== p.url
+        ? [link(p.archive_url, ' · OpenAlex record')]
+        : []),
       el(
         'p',
         [p.year, (p.authors || []).join(', ')].filter(Boolean).join(' · '),

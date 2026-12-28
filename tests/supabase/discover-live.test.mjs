@@ -5,7 +5,11 @@ import {
   discoverWithFallback,
 } from '../../supabase/functions/paper-discovery/providers.js';
 const query = 'Gaia stellar streams',
-  env = { OPENALEX_API_KEY: 'fixture', ADS_API_TOKEN: 'fixture', SEMANTIC_SCHOLAR_API_KEY: 'fixture' };
+  env = {
+    OPENALEX_API_KEY: 'fixture',
+    ADS_API_TOKEN: 'fixture',
+    SEMANTIC_SCHOLAR_API_KEY: 'fixture',
+  };
 const xml =
   '<feed><entry><id>http://arxiv.org/abs/2401.12345v2</id><title>Gaia &amp; streams</title><published>2024-01-01</published><author><name>Smith</name></author><summary>Evidence</summary><arxiv:doi>10.1234/demo</arxiv:doi></entry></feed>';
 const records = {

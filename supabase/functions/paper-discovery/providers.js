@@ -16,7 +16,7 @@ export async function discover(input, env, fetcher = fetch) {
   const headers = env.SEMANTIC_SCHOLAR_API_KEY
     ? { 'x-api-key': env.SEMANTIC_SCHOLAR_API_KEY }
     : {};
-  if (input.kind === 'graph') {
+  if (input?.kind === 'graph') {
     const id = input.paper_id;
     if (
       typeof id !== 'string' ||
@@ -164,7 +164,7 @@ function abstract(index) {
 }
 function unpack(kind, text) {
   if (kind === 'arxiv') {
-    const papers = parseArxiv(text);
+    const papers = parseArxiv(text, { includeDoi: true });
     if (
       !/<\/feed>\s*$/.test(text) ||
       papers.length !== (text.match(/<entry\b/g) || []).length ||
@@ -206,7 +206,7 @@ function unpack(kind, text) {
       !title?.trim() ||
       (ads
         ? !Array.isArray(p.title) || !p.bibcode
-        : !/^https:\/\/openalex.org\/W\d+$/i.test(p.id))
+        : !/^https:\/\/openalex\.org\/W\d+$/i.test(p.id))
     )
       throw Error();
     const doi =
@@ -225,6 +225,7 @@ function unpack(kind, text) {
       arxiv_id: ads
         ? p.identifier?.find((i) => /^arxiv:/i.test(i))?.slice(6) || null
         : null,
+      archive_url: ads ? null : p.id,
       origin: ads ? 'ads_abstract' : 'openalex_abstract',
       url: ads
         ? 'https://ui.adsabs.harvard.edu/abs/' +
@@ -283,7 +284,19 @@ async function search(input, env, fetcher, admin) {
         redirect: 'error',
         signal: AbortSignal.timeout(10000),
       });
-      if (res.ok) return { papers: await read(res, kind) };
+      if (res.ok) {
+        const papers = await read(res, kind);
+        if (
+          papers.some(
+            (p) =>
+              !Array.isArray(p.authors) ||
+              p.authors.some((a) => typeof a !== 'string') ||
+              typeof p.snippet !== 'string',
+          )
+        )
+          throw failure(kind, 'malformed');
+        return { papers };
+      }
       await res.body?.cancel().catch(() => {});
       if (res.status === 429) throw failure(kind, 'quota', 429, anon);
       if ([401, 403].includes(res.status))
@@ -310,7 +323,7 @@ async function search(input, env, fetcher, admin) {
 async function live(input, env, fetcher, admin) {
   const query = validate(input),
     kind = input.kind;
-  const key = 'discover:v5:' + JSON.stringify([kind, query]);
+  const key = 'discover:v6:' + JSON.stringify([kind, query]);
   if (!admin) return search(input, env, fetcher);
   if (!pending.has(key))
     pending.set(
@@ -336,7 +349,10 @@ export async function discoverWithFallback(
   fetcher = fetch,
   admin = null,
 ) {
-  if (input?.kind === 'graph') return discover(input, env, fetcher);
+  if (input?.kind === 'graph')
+    return cachedProvider(admin, 'discovery:v3:' + JSON.stringify(input), () =>
+      discover(input, env, fetcher),
+    );
   try {
     return await live(input, env, fetcher, admin);
   } catch (error) {
