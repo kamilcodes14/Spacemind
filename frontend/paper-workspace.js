@@ -259,7 +259,14 @@ function renderPapers(host, items) {
         'p',
         [p.year, (p.authors || []).join(', ')].filter(Boolean).join(' · '),
       ),
-      el('p', p.snippet || ''),
+      el(
+        'p',
+        [p.doi && 'DOI ' + p.doi, p.arxiv_id && 'arXiv ' + p.arxiv_id]
+          .filter(Boolean)
+          .join(' · '),
+      ),
+      el('p', p.snippet || 'Abstract unavailable.'),
+      ...(!p.url ? [el('p', 'No paper link supplied.')] : []),
       button('Save paper', () => saveSource(p)),
       button('Citations / related', () => graph(p)),
     );
@@ -625,6 +632,7 @@ async function open() {
           ['arxiv', 'arXiv'],
           ['scholar', 'Semantic Scholar'],
           ['ads', 'NASA ADS'],
+          ['openalex', 'OpenAlex'],
         ]) {
           const o = el('option', t);
           o.value = v;
@@ -634,23 +642,76 @@ async function open() {
         const submit = el('button', 'Search', 'primary');
         form.append(q, provider, submit);
         content.append(form, results);
+        const labels = Object.fromEntries(
+          [...provider.options].map((o) => [o.value, o.textContent]),
+        );
+        labels.imported_corpus = 'Imported SpaceMind library';
+        results.setAttribute('role', 'status');
+        results.style.overflowWrap = 'anywhere';
+        form.style.flexWrap = 'wrap';
+        q.minLength = 2;
+        let generation = 0;
+        provider.onchange = q.oninput = () => {
+          generation++;
+          submit.disabled = false;
+          results.replaceChildren();
+        };
         form.onsubmit = async (e) => {
           e.preventDefault();
+          const kind = provider.value,
+            query = q.value.trim(),
+            id = ++generation;
+          const current = () =>
+            id === generation &&
+            version === viewVersion &&
+            provider.value === kind &&
+            q.value.trim() === query &&
+            d.dialog.open;
           submit.disabled = true;
-          results.textContent = 'Searching…';
+          results.textContent = 'Searching ' + labels[kind] + '…';
           try {
-            const data = await request('/discovery', {
-              kind: provider.value,
-              query: q.value,
-            });
-            results.replaceChildren();
+            const data = await request('/discovery', { kind, query });
+            if (!current()) return;
+            if (data.requested_source && data.requested_source !== kind)
+              throw Error('Archive mismatch. Please search again.');
+            const actual = data.source || kind;
+            const imported = actual === 'imported_corpus';
+            const status = imported
+              ? 'Imported'
+              : data.cached
+                ? 'Cached'
+                : 'Live';
+            results.replaceChildren(
+              el(
+                'p',
+                labels[actual] +
+                  ' · ' +
+                  status +
+                  ' · ' +
+                  query +
+                  (actual !== kind ? ' · Fallback for ' + labels[kind] : '') +
+                  (data.retrieved_at
+                    ? ' · ' + new Date(data.retrieved_at).toLocaleString()
+                    : ''),
+              ),
+            );
             for (const warning of data.warnings || [])
               results.append(el('p', warning, 'notice'));
-            renderPapers(results, data.papers);
+            if (data.papers.length) renderPapers(results, data.papers);
+            else
+              results.append(
+                el(
+                  'p',
+                  imported
+                    ? 'No imported matches. Live search was unavailable.'
+                    : 'No matches in ' + labels[actual] + '.',
+                ),
+              );
           } catch (e) {
-            results.textContent = e.message;
+            if (current())
+              results.textContent = labels[kind] + ' · ' + e.message;
           } finally {
-            submit.disabled = false;
+            if (current()) submit.disabled = false;
           }
         };
       } else {
