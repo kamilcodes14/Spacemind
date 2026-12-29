@@ -72,7 +72,8 @@ err = cols[en] if en else None
 print('Columns used: time =', tn, '| flux =', fn, '| flux_err =', en)
 valid = np.isfinite(t) & np.isfinite(f)
 if err is not None: valid &= np.isfinite(err) & (err>0)
-if 'quality' in cols: valid &= cols['quality']==0
+for flag in ('quality','sap_quality'):
+    if flag in cols: valid &= cols[flag]==0
 print('Input rows:',len(t),'quality/finite rows:',int(valid.sum()))
 t, f = t[valid], f[valid]
 if err is not None: err=err[valid]
@@ -80,7 +81,7 @@ if len(t)<30 or len(t)>20000 or np.ptp(t)<=0 or np.median(f)==0:
     raise ValueError('Use 30–20,000 finite measurements with nonzero time span and median flux.')
 order=np.argsort(t); t=t[order]; median=float(np.median(f));f=f[order]/median
 if err is not None: err=err[order]/abs(median)
-print('Time values are preserved from the CSV. Supply the time system and reference epoch in your provenance; no UTC/TDB conversion is performed.')
+print('Time values are preserved from the input table. Supply the time system and reference epoch in your provenance; no UTC/TDB conversion is performed.')
 print('No detrending is applied. Flux errors supplied:',err is not None)
 plt.figure();plt.plot(t,f,'.',ms=2);plt.xlabel('Time (days)');plt.ylabel('Relative flux');plt.title('Uploaded light curve')
 ${
@@ -89,6 +90,8 @@ ${
 if ${p.maximum}>np.ptp(t)/2:
     raise ValueError('Maximum period must allow at least two cycles in the observed baseline.')
 model=BoxLeastSquares(t,f,dy=err)
+if np.any(np.diff(t)<=0): raise ValueError('Repeated timestamps. Resolve duplicate measurements before a transit search.')
+if np.ptp(f)==0: raise ValueError('Constant flux has no measurable transit.')
 power=model.power(periods,${p.duration})
 i=int(np.nanargmax(power.power)); period=float(power.period[i]); epoch=float(power.transit_time[i])
 print('Candidate period (days):',period,'depth:',float(power.depth[i]),'duration (days):',float(power.duration[i]))
@@ -97,6 +100,22 @@ print('Period grid step (days), NOT a confidence interval:',float(periods[1]-per
 if err is not None: print('Conditional box-depth standard error:',float(power.depth_err[i]),'; excludes correlated noise, detrending and model uncertainty.')
 else: print('Flux errors absent: no calibrated depth uncertainty is reported.')
 phase=((t-epoch+period/2)%period)-period/2
+duration=float(power.duration[i])
+inside=np.abs(phase)<duration/2
+cycle=np.rint((t-epoch)/period).astype(int)
+events,counts=np.unique(cycle[inside],return_counts=True)
+print('Sampled transit windows:',len(events),'with at least three points:',int(np.sum(counts>=3)))
+if np.sum(counts>=3)<3: print('Sparse coverage. More observations are needed.')
+if np.any(~inside):
+    baseline=np.median(f[~inside])
+    for tag,mask in [('even',cycle%2==0),('odd',cycle%2!=0),('opposite phase',np.abs(phase)>period/2-duration/2)]:
+        use=mask if tag=='opposite phase' else mask & inside
+        if np.sum(use)>=3:
+            print(tag,'median fractional depth:',float(baseline-np.median(f[use])),'points:',int(np.sum(use)))
+        else: print(tag,'insufficient samples')
+print('Inspect differing odd/even depths and any opposite-phase dip for a possible eclipsing binary. These diagnostic medians are unweighted.')
+print('Alias checks (days):',period/2,period*2)
+
 plt.figure();plt.plot(phase,f,'.',ms=2);plt.xlabel('Phase time (days)');plt.ylabel('Relative flux');plt.title('BLS candidate — not a confirmed planet')
 result_rows=[{'period_days':float(x),'bls_power':float(y)} for x,y in zip(power.period,power.power)]
 print('Inspect aliases, systematics and eclipsing binaries; no detection significance or planet confirmation is inferred.')`

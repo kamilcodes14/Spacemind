@@ -69,8 +69,23 @@ export async function queryProvider(input,fetcher=fetch,env={}){
    vizier:['https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync',`SELECT TOP 100 Source,RA_ICRS,DE_ICRS,Plx,Gmag FROM "I/355/gaiadr3" WHERE ${cone('RA_ICRS','DE_ICRS')}`,'CDS VizieR · Gaia DR3'],
    exoplanets:['https://exoplanetarchive.ipac.caltech.edu/TAP/sync',`SELECT TOP 50 pl_name,hostname,discoverymethod,disc_year,pl_orbper,pl_rade,pl_bmasse,sy_dist FROM pscomppars WHERE LOWER(pl_name) LIKE '%${String(p.query||'').toLowerCase().replaceAll("'","''").replaceAll('%','').replaceAll('_','')}%'`,'NASA Exoplanet Archive']
   };
-  const [endpoint,query,provider]=configs[kind];const u=endpoint+'?'+new URLSearchParams({REQUEST:'doQuery',LANG:'ADQL',FORMAT:'json',QUERY:query,query,format:'json'});
-  const data=await get(u,fetcher);const rows=Array.isArray(data)?data:(data.data||[]).map(row=>Object.fromEntries((data.metadata||[]).map((column,i)=>[column.name,row[i]])));
+  const [endpoint,query,provider]=configs[kind];const u=endpoint+'?'+new URLSearchParams(kind==='exoplanets'?{query,format:'json'}:{REQUEST:'doQuery',LANG:'ADQL',FORMAT:'json',QUERY:query});
+  let data;
+  try{
+   data=await get(u,fetcher);
+  }catch(e){
+   if(e.status===429)throw new HttpError(429,provider+' rate limit reached. Try later.');
+   if(e.name==='TimeoutError'||e.name==='AbortError')throw new HttpError(504,provider+' timed out. Try a narrower search.');
+   if(e instanceof HttpError)throw e;
+   throw new HttpError(503,provider+' could not be reached.');
+  }
+  const invalid=()=>{throw new HttpError(503,provider+' returned an invalid catalogue response.')};
+  if(!Array.isArray(data)&&(!Array.isArray(data?.data)||!Array.isArray(data?.metadata)||!data.metadata.length||data.metadata.some(c=>!c?.name)))invalid();
+  const rows=Array.isArray(data)?data:data.data.map(row=>{
+   if(!Array.isArray(row)||row.length!==data.metadata.length)invalid();
+   return Object.fromEntries(data.metadata.map((column,i)=>[column.name,row[i]]))
+  });
+  if(rows.some(row=>!row||typeof row!=='object'||Array.isArray(row)||!Object.keys(row).length))invalid();
   return {kind,provider,source:u,retrieved_at,request:p,rows,note:'Bounded catalogue sample, not exhaustive. Coordinates are ICRS degrees; Gaia parallax is mas, magnitudes are mag. Null values are missing measurements. Gaia HR samples require positive parallax and parallax/error > 10; extinction is not corrected.'};
  }
  if(kind==='horizons'){

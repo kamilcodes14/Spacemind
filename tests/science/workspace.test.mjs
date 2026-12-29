@@ -14,3 +14,27 @@ test('review preserves sources and checks exact evidence only',async()=>{
  await assert.rejects(verify(p,async()=>new Response('',{status:429})),/rate limit/);
  await assert.rejects(verify({doi:'not a DOI'}),/valid DOI/)
 })
+import {calculate,profileCode} from '../../frontend/science/measure.js';
+test('uncertainties and physical domains',()=>{
+ assert.equal(calculate('axis',[365.25,1],[0,0]).value.toFixed(6),'1.000000');
+ assert.equal(calculate('parallax',[10],[1]).sigma,10);
+ assert.equal(calculate('radius',[10000,1],[0,0]).value,.1);
+ assert(Math.abs(calculate('luminosity',[1,5772],[0,0]).value-1)<1e-12);
+ assert.throws(()=>calculate('radius',[1e6,1],[0,0]));
+ assert.throws(()=>calculate('parallax',[0],[0]));
+ assert.throws(()=>profileCode('../demo.csv'))
+})
+import {queryProvider} from '../../supabase/functions/space-data/providers.js';
+test('TAP queries have no duplicate parameters and distinguish malformed results',async()=>{
+ for(const kind of ['gaia','simbad','exoplanets']){
+  const tool={kind,params:kind==='exoplanets'?{query:'Kepler-22'}:{ra:56,dec:24,radius:.1}};
+  const r=await queryProvider(tool,async url=>{
+   const names=[...new URL(url).searchParams.keys()].map(k=>k.toLowerCase());
+   assert.equal(new Set(names).size,names.length);
+   return Response.json({metadata:[{name:'ra'}],data:[[56]]})
+  });
+  assert.equal(r.rows[0].ra,56);
+  await assert.rejects(queryProvider(tool,async()=>Response.json({error:'broken'})),/invalid catalogue/);
+  await assert.rejects(queryProvider(tool,async()=>new Response('',{status:429})),/rate limit/)
+ }
+})

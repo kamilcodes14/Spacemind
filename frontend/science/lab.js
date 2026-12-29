@@ -1,3 +1,4 @@
+import {calculator,profileCode} from './measure.js';
 import {audit} from './sample-audit.js';
 import { advancedDefaults, advancedTitles } from './advanced-recipes.js';
 import { csv } from './notebook.js';
@@ -12,6 +13,7 @@ import {
 const cleanups = new Map();
 const titles = {
   ...advancedTitles,
+  calculator:'Scientific calculator', profile:'Dataset profile · CSV / FITS',
   gaia: 'ESA Gaia DR3',
   esa: 'ESA XMM-Newton',
   simbad: 'SIMBAD',
@@ -34,6 +36,7 @@ const titles = {
 };
 const defaults = {
   ...advancedDefaults,
+  calculator:{}, profile:{filename:'measurements.csv'},
   gaia: { ra: 56.75, dec: 24.12, radius: 1 },
   esa: { ra: 83.633, dec: 22.0145, radius: 0.5 },
   simbad: { ra: 83.633, dec: 22.0145, radius: 0.02 },
@@ -447,7 +450,7 @@ function openLab(initialKind) {
   select.setAttribute('aria-label', 'Research tool');
   const local = window.SpaceMindUI?.browserOnly?.();
   const browserTools = new Set([
-    'orbit', 'lagrange', 'hohmann', 'rocket', 'spice', 'python',
+    'orbit', 'lagrange', 'hohmann', 'rocket', 'spice', 'python','calculator','profile',
     ...Object.keys(advancedDefaults),
   ]);
   Object.entries(titles)
@@ -596,6 +599,8 @@ function openLab(initialKind) {
     }
     output.replaceChildren();
     try {
+      if(select.value==='calculator')return calculator(output,{el,button,download});
+      if(select.value==='profile')return mountTool(output,{kind:'python',params:{code:profileCode(values.filename)}},{saved:false});
       mountTool(output, validateTool({ kind: select.value, params: values }), {
         saved: false,
         live: ['asteroids', 'weather', 'space-weather'].includes(select.value),
