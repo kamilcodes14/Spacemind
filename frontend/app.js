@@ -1038,7 +1038,7 @@ window.SpaceMindUI = {
           ? '\n[Output truncated for explanation]'
           : ''),
     };
-    window.SpaceMindPapers?.reset();
+    window.SpaceMindPapers?.reset(false);
     document.querySelectorAll('dialog[open]').forEach((d) => d.close());
     $('question').value =
       'Explain this executed Python result, including units, checks and limitations.';

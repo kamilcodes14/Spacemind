@@ -99,6 +99,16 @@ const { app, cdn, appPort, cdnPort } = await startServers({
   key: path.join(tmp, 'k.pem'),
   pyodideDir,
 });
+// Local TLS fixture for environments where Chromium cannot remap a CDN hostname.
+// Only the test bundle references loopback. No production assets are overwritten.
+const localFixture = process.env.MISSION_LAB_LOOPBACK === '1';
+const fixtureScript = path.join(dist, 'assets/science.local.js');
+if (localFixture) {
+  fs.writeFileSync(fixtureScript, fs.readFileSync(path.join(dist, 'assets/science.js'), 'utf8')
+    .replaceAll('https://cdn.jsdelivr.net', 'https://127.0.0.1:' + cdnPort));
+  const pagePath = path.join(dist, 'test.html');
+  fs.writeFileSync(pagePath, fs.readFileSync(pagePath, 'utf8').replace('science.js','science.local.js'));
+}
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME || '/usr/bin/google-chrome',
   headless: true,
@@ -816,6 +826,7 @@ await Promise.all([
   new Promise((resolve) => app.close(resolve)),
   new Promise((resolve) => cdn.close(resolve)),
 ]);
+if(localFixture)fs.rmSync(fixtureScript,{force:true});
 fs.rmSync(path.join(dist, 'test.html'), { force: true });
 fs.rmSync(path.join(dist, 'assets/pdf-extract.test.js'), { force: true });
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -1,3 +1,4 @@
+import {renderStudy,attachRun,clearDraft} from './study-desk.js';
 import {addToReview,renderReview,review} from './evidence-review.js';
 import {
   runIntelligenceOnSelection,
@@ -360,7 +361,13 @@ async function open() {
     const version = ++viewVersion;
     content.replaceChildren(el('p', 'Loading…'));
     try {
-      if(tab==='review'){renderReview(content,{el,button,link})} else if (tab === 'projects') {
+      if(tab==='study'){
+        renderStudy(content,{el,button,link,search:async terms=>{
+          await show('discover');
+          const input=content.querySelector('[aria-label="Paper search"]');
+          if(input){input.value=terms;input.dispatchEvent(new Event('input'));input.focus()}
+        }})
+      }else if(tab==='review'){renderReview(content,{el,button,link})} else if (tab === 'projects') {
         const projectHost = el('div');
         content.replaceChildren(projectHost);
         await mountProjects(projectHost, {
@@ -775,6 +782,7 @@ async function open() {
     ['papers', 'My papers'],
     ['discover', 'Discover'],
     ['review','Evidence review'],
+    ['study','Research notebook'],
     ['digest', 'Daily digest'],
     ['projects', 'Projects'],
   ])
@@ -782,13 +790,14 @@ async function open() {
   await show('papers');
 }
 window.SpaceMindPapers = {
+  attachRun,
   saveExecution: chooseProjectForExecution,
   open,
   saveSource,
   graph,
   selection: () => ({ paper_ids: [...state.selected], paper_task: state.task }),
-  reset: () => {
-    review.length=0;
+  reset: (clearStudy=true) => {
+    if(clearStudy){review.length=0;clearDraft()}
     state.selected = [];
     state.task = 'chat';
     selectedNotice();

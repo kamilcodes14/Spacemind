@@ -57,10 +57,9 @@ function weatherRecords(name, raw) {
   return rows.sort((a, b) => time(a) - time(b));
 }
 function recent(rows,count) { return rows.slice(-count); }
-export async function queryProvider(input,fetcher=fetch,env={}){
- let tool;try{tool=validateTool(input);}catch(e){throw new HttpError(422,e.message);}const {kind,params:p}=tool;
- const retrieved_at=new Date().toISOString();
- if(['gaia','esa','simbad','vizier','exoplanets'].includes(kind)){
+export function catalogueQuery(input){
+  const {kind,params:p}=validateTool(input);
+  if(!['gaia','esa','simbad','vizier','exoplanets'].includes(kind))throw Error('Unsupported public catalogue.');
   const cone=(ra,dec)=>`1=CONTAINS(POINT('ICRS',${ra},${dec}),CIRCLE('ICRS',${p.ra},${p.dec},${p.radius}))`;
   const configs={
    gaia:['https://gea.esac.esa.int/tap-server/tap/sync',`SELECT TOP 200 source_id,ra,dec,parallax,parallax_over_error,phot_g_mean_mag,bp_rp FROM gaiadr3.gaia_source WHERE ${cone('ra','dec')} AND parallax>0 AND parallax_over_error>10 AND bp_rp IS NOT NULL`,'ESA Gaia DR3'],
@@ -70,6 +69,13 @@ export async function queryProvider(input,fetcher=fetch,env={}){
    exoplanets:['https://exoplanetarchive.ipac.caltech.edu/TAP/sync',`SELECT TOP 50 pl_name,hostname,discoverymethod,disc_year,pl_orbper,pl_rade,pl_bmasse,sy_dist FROM pscomppars WHERE LOWER(pl_name) LIKE '%${String(p.query||'').toLowerCase().replaceAll("'","''").replaceAll('%','').replaceAll('_','')}%'`,'NASA Exoplanet Archive']
   };
   const [endpoint,query,provider]=configs[kind];const u=endpoint+'?'+new URLSearchParams(kind==='exoplanets'?{query,format:'json'}:{REQUEST:'doQuery',LANG:'ADQL',FORMAT:'json',QUERY:query});
+  return {u,provider};
+}
+export async function queryProvider(input,fetcher=fetch,env={}){
+ let tool;try{tool=validateTool(input);}catch(e){throw new HttpError(422,e.message);}const {kind,params:p}=tool;
+ const retrieved_at=new Date().toISOString();
+ if(['gaia','esa','simbad','vizier','exoplanets'].includes(kind)){
+  const {u,provider}=catalogueQuery(tool);
   let data;
   try{
    data=await get(u,fetcher);

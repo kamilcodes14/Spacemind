@@ -87,6 +87,13 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
       status.textContent = e.message;
     }
   };
+  const attach=document.createElement('button');
+  attach.className='secondary';attach.textContent='Attach to notebook';attach.disabled=true;
+  attach.onclick=()=>{
+    if(!execution||!window.SpaceMindPapers?.attachRun)return;
+    window.SpaceMindPapers.attachRun(execution);
+    attach.textContent='Attached · Research library';
+  };
   const saveProject = document.createElement('button');
   saveProject.className = 'secondary';
   saveProject.textContent = 'Save to project';
@@ -150,6 +157,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
     exportCSV,
     exportNotebook,
     exportBundle,
+    attach,
     saveProject,
     explain,
     packages,
@@ -257,6 +265,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
           explain.disabled = !execution.output.trim();
           exportNotebook.disabled = false;
           exportBundle.disabled = false;
+          attach.disabled=!window.SpaceMindPapers?.attachRun;
           saveProject.disabled = false;
           exportCSV.disabled = !rows.length;
         }
@@ -300,6 +309,7 @@ export function mountPython(host, code, { auto = false, context = {} } = {}) {
   }
   run.onclick = () => {
     execution = null;
+    attach.disabled=true;attach.textContent='Attach to notebook';
     explain.disabled = true;
     exportNotebook.disabled = true;
     exportCSV.disabled = true;

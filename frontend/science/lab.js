@@ -1,3 +1,4 @@
+import {queryProvider,catalogueQuery} from '../../supabase/functions/space-data/providers.js';
 import {calculator,profileCode} from './measure.js';
 import {audit} from './sample-audit.js';
 import { advancedDefaults, advancedTitles } from './advanced-recipes.js';
@@ -285,10 +286,24 @@ async function fetchData(host, tool, trigger) {
     if (tool.kind === 'space-weather') data.kind = 'space-weather';
     renderData(host, data);
   } catch (e) {
-    host.replaceChildren(
-      el('p', 'error', e.message),
-      button('Retry', () => fetchData(host, tool, trigger)),
-    );
+    host.replaceChildren(el('p','error',e.message));
+    if(e.status!==429)host.append(button('Retry',()=>fetchData(host,tool,trigger)));
+    if([503,504].includes(e.status)&&['exoplanets','gaia','simbad','vizier'].includes(tool.kind)){
+      let archive;
+      // Construct the identical validated public query without making an implicit request.
+      try{archive=catalogueQuery(tool).u}catch{}
+      if(archive){
+        const direct=button('Fetch directly from archive',async()=>{
+          direct.disabled=true;
+          const message=el('p','science-note','Requesting public data…');host.append(message);
+          try{
+            const data=await queryProvider(tool,(url,options)=>fetch(url,{...options,credentials:'omit',referrerPolicy:'no-referrer'}));
+            data.provider+=' · Direct browser request';renderData(host,data)
+          }catch(err){message.textContent=err.message+' Open the archive query to inspect the source.'}
+        });
+        host.append(el('p','science-note','Direct requests send your search parameters to the public archive without your SpaceMind credentials.'),direct,link(archive,'Open archive query ↗'));
+      }
+    }
   } finally {
     host.setAttribute('aria-busy', 'false');
     if (trigger) trigger.disabled = false;
@@ -429,6 +444,7 @@ new MutationObserver(() => {
 }).observe(document.documentElement, { childList: true, subtree: true });
 function openLab(initialKind) {
   let dialog = document.getElementById('scienceDialog');
+  if(dialog&&!dialog.open){dialog.remove();dialog=null}
   if (dialog) {
     if (titles[initialKind]) {
       const select = dialog.querySelector('select[aria-label="Research tool"]');
