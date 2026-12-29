@@ -1,3 +1,4 @@
+import {addToReview,renderReview,review} from './evidence-review.js';
 import {
   runIntelligenceOnSelection,
   runGapFinderOnSelection,
@@ -249,7 +250,7 @@ function dialog(title) {
   d.showModal();
   return { dialog: d, body };
 }
-function renderPapers(host, items) {
+function renderPapers(host, items, source='Citation graph') {
   if (!items.length) host.append(el('p', 'No records returned.'));
   for (const p of items) {
     const card = el('article', null, 'resource-card');
@@ -273,6 +274,8 @@ function renderPapers(host, items) {
       button('Save paper', () => saveSource(p)),
       button('Citations / related', () => graph(p)),
     );
+    const add=button('Add to evidence review',()=>{add.textContent=addToReview(p,source)});
+    card.append(add);
     host.append(card);
   }
 }
@@ -357,7 +360,7 @@ async function open() {
     const version = ++viewVersion;
     content.replaceChildren(el('p', 'Loading…'));
     try {
-      if (tab === 'projects') {
+      if(tab==='review'){renderReview(content,{el,button,link})} else if (tab === 'projects') {
         const projectHost = el('div');
         content.replaceChildren(projectHost);
         await mountProjects(projectHost, {
@@ -700,7 +703,7 @@ async function open() {
             );
             for (const warning of data.warnings || [])
               results.append(el('p', warning, 'notice'));
-            if (data.papers.length) renderPapers(results, data.papers);
+            if (data.papers.length) renderPapers(results, data.papers, [labels[actual],status,query,data.retrieved_at].filter(Boolean).join(' · '));
             else
               results.append(
                 el(
@@ -771,6 +774,7 @@ async function open() {
   for (const [key, label] of [
     ['papers', 'My papers'],
     ['discover', 'Discover'],
+    ['review','Evidence review'],
     ['digest', 'Daily digest'],
     ['projects', 'Projects'],
   ])
@@ -784,6 +788,7 @@ window.SpaceMindPapers = {
   graph,
   selection: () => ({ paper_ids: [...state.selected], paper_task: state.task }),
   reset: () => {
+    review.length=0;
     state.selected = [];
     state.task = 'chat';
     selectedNotice();

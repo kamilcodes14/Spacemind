@@ -1,3 +1,4 @@
+import {audit} from './sample-audit.js';
 import { advancedDefaults, advancedTitles } from './advanced-recipes.js';
 import { csv } from './notebook.js';
 import { mountPython } from './python-client.js';
@@ -150,6 +151,13 @@ function renderData(host, data) {
       download(data, 'spacemind-' + data.kind + '.json'),
     ),
   );
+  if (['gaia','exoplanets','simbad','horizons','vizier'].includes(data.kind)&&Array.isArray(data.rows)) {
+    const summary=el('details'),stats=audit(data.rows);
+    summary.append(el('summary',null,'Check sample · '+data.rows.length+' rows'),el('p','science-note','Returned rows only. Values use archive units. Excludes missing and non-numeric entries.'));
+    for(const r of stats)summary.append(el('p','science-note',r.key+' · median '+r.median+' · range '+r.min+' to '+r.max+' · '+r.excluded+' excluded'));
+    if(stats.length)summary.append(button('Download sample audit',()=>download({provider:data.provider,retrieved_at:data.retrieved_at,request:data.request,stats},'sample-audit.json')));
+    host.append(summary)
+  }
   if (['asteroids', 'weather', 'space-weather'].includes(data.kind)) {
     if (Array.isArray(data.rows))
       host.append(
