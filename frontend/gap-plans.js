@@ -25,6 +25,13 @@ export function studyProposal(description, context = '') {
     analysis,
     terms,
   });
+  if(/Large Magellanic Cloud/i.test(context)&&/Galactic potential|spherical halo/i.test(text)&&/proper motion|tail|stream/i.test(text))return propose(
+    'Does adding a moving Large Magellanic Cloud improve predictions for the tidal tail beyond the original fit?',
+    'Fit a baseline Galactic potential and an alternative including the moving perturber to identical training segments. Reserve separate sky segments for validation.',
+    'Use the same membership model, Gaia covariance matrices and selection function. Test whether changing halo shape alone explains the residuals.',
+    'Compare held-out sky-track and proper-motion residuals with predictive uncertainties. Seek an independent radial-velocity test.',
+    'tidal tails Galactic potential Large Magellanic Cloud',
+  );
   if(/stellar streams?|tidal tails?|globular cluster|GD-1/i.test(context+' '+text)&&/less certain|tentative|foreground|proper motions/i.test(text))return propose(
     'Does the candidate structure remain distinct after modelling foreground contamination?',
     'Fit a stream track using only the high-confidence segment. Predict positions and proper motions in a held-out segment using Gaia astrometric covariances.',

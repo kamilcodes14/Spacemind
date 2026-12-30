@@ -347,7 +347,7 @@ export function mountGapFinder(body, papers, request, warnings) {
             node('blockquote', '“' + ev.quote.replace(/\s+/g, ' ') + '”'),
             node(
               'p',
-              titles.get(ev.paper_id) + ' · p.' + ev.page_number,
+              titles.get(ev.paper_id) + (papers.find(p=>p.id===ev.paper_id)?.meta?.origin?.endsWith('_abstract') ? ' · abstract' : ' · p.' + ev.page_number),
               'gap-cite',
             ),
             note(

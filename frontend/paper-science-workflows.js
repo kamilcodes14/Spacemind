@@ -104,6 +104,7 @@ export function claimSourceNotice(claimSource) {
 }
 
 function renderIntelligenceReport(host, report, extra = {}) {
+  const location = n => extra.abstract ? 'Abstract' : 'p.'+n;
   host.append(el('h3', report.metadata?.title || 'Structured extract'));
   host.append(el('p', claimSourceNotice(extra.claimSource), 'notice'));
   if (extra.summary) {
@@ -124,7 +125,7 @@ function renderIntelligenceReport(host, report, extra = {}) {
     host.append(
       el(
         'h4',
-        field === 'supplemental' ? 'Additional excerpts from the PDF' : field,
+        field === 'supplemental' ? 'Additional excerpts from the source' : field,
       ),
     );
     for (const item of items) {
@@ -141,14 +142,14 @@ function renderIntelligenceReport(host, report, extra = {}) {
       }
       for (const ev of item.evidence || []) {
         block.append(
-          el('p', `p.${ev.page_number}: “${ev.quote}”`, 'science-note'),
+          el('p', `${location(ev.page_number)}: “${ev.quote}”`, 'science-note'),
         );
       }
       host.append(block);
     }
   }
   if (extra.claimAssessments?.length) {
-    host.append(el('h4', 'Claim assessment against uploaded document'));
+    host.append(el('h4', 'Claim assessment against selected text'));
     for (const assessment of extra.claimAssessments) {
       const card = el('article', null, 'resource-card');
       card.append(
@@ -163,7 +164,7 @@ function renderIntelligenceReport(host, report, extra = {}) {
         card.append(
           el(
             'p',
-            'p.' + span.page_number + ' “' + span.quote + '”',
+            location(span.page_number) + ' “' + span.quote + '”',
             'science-note',
           ),
         );
@@ -175,7 +176,7 @@ function renderIntelligenceReport(host, report, extra = {}) {
         card.append(
           el(
             'p',
-            `p.${assessment.page_number}: “${assessment.quote}”`,
+            `${location(assessment.page_number)}: “${assessment.quote}”`,
             'science-note',
           ),
         );
@@ -953,6 +954,7 @@ export async function runIntelligenceOnSelection(selectedIds) {
           claimAssessments,
         );
         renderIntelligenceReport(body, report, {
+          abstract: papers[index]?.meta?.origin?.endsWith("_abstract"),
           claimSource,
           claimAssessments,
           pageWarnings,

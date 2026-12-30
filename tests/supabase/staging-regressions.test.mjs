@@ -115,3 +115,9 @@ test('guide keeps archive excerpts distinct from background and never invents a 
   assert.equal(report.citations[0].supporting_quotes[0], snippet);
   assert(report.answer.includes(snippet));
 });
+import {missingNumbersInEvidence} from '../../supabase/functions/_shared/evidence-quality.js';
+test('terminal punctuation preserves catalogue numbers and decimal precision',()=>{
+ assert.deepEqual(missingNumbersInEvidence('NGC 7089 (M2)','The cluster NGC 7089.'),[]);
+ assert.deepEqual(missingNumbersInEvidence('Measured 4000.','Measured 400.'),[4000]);
+ assert.deepEqual(missingNumbersInEvidence('Measured 3.','Measured 3.14.'),[3]);
+});
