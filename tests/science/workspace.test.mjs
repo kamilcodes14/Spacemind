@@ -143,3 +143,25 @@ test('SIMBAD preserves the cone on a missing endpoint and labels its mirror', as
     assert.equal(calls,1)
   }
 });
+import {parseVizier,catalogueQuery} from '../../supabase/functions/space-data/providers.js';
+test('VizieR preserves source IDs, empty cells and signed coordinate queries',()=>{
+ const header='#Name: I/355/gaiadr3\nSource\tRA_ICRS\tDE_ICRS\tPlx\tGmag\n \tdeg\tdeg\tmas\tmag\n---\t---\t---\t---\t---\n';
+ const id='65212004581252736';
+ assert.deepEqual(parseVizier(header+id+'\t056.69291470342\t+24.04227778167\t \t14.433508'),[{Source:id,RA_ICRS:56.69291470342,DE_ICRS:24.04227778167,Plx:null,Gmag:14.433508}]);
+ assert.deepEqual(parseVizier(header),[]);
+ for(const value of ['<html>',header+'error',header+'#INFO Error=bad',header+id+'\t1\t91\t0\t2'])assert.throws(()=>parseVizier(value));
+ for(const dec of [-24,24]) {
+ const url=new URL(catalogueQuery({kind:'vizier',params:{ra:56,dec,radius:.1}}).u);
+ assert.equal(url.searchParams.get('-c'),dec>0?'56 +24':'56 -24');
+ assert.equal(url.searchParams.get('-c.rd'),'0.1');
+ }
+});
+import {comparisonScript} from '../../frontend/study-desk.js';
+test('comparison exports use numeric data and exclude paper text from code',()=>{
+ const r={comparisons:[{first:1,second:2}],papers:[{title:'EXTERNAL_TEXT',entry:{value:'25',error:'3'}},{entry:{value:'20',error:'4'}}]};
+ const script=comparisonScript(r);
+ assert.match(script,/\[1,2,25,3,20,4\]/);
+ assert(!script.includes('EXTERNAL_TEXT'));
+ r.papers[0].entry.value='malformed';
+ assert.throws(()=>comparisonScript(r));
+});

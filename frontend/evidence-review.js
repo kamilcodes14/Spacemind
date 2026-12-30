@@ -1,4 +1,4 @@
-// The review set belongs to this tab. No saved full texts or account data are copied.
+// The review set belongs to this tab. Only explicitly selected excerpts are included.
 export const review = [];
 export const normalize = (s) =>
   String(s || '')
@@ -81,14 +81,14 @@ export function renderReview(host, ui) {
   host.append(
     el(
       'p',
-      'Add up to six papers from Discover. This tab keeps the selection until refresh. A metadata match checks citation identity only. Read the full paper before relying on a claim.',
+      'Add up to six papers from Discover or My papers → Read extracted text. This tab keeps the selection until refresh. A metadata match checks citation identity only. Read the full paper before relying on a claim.',
       'notice',
     ),
   );
   if (!review.length) return;
   const input = el('input'),
     body = el('div');
-  input.placeholder = 'Find an exact phrase in these abstracts';
+  input.placeholder = 'Find an exact phrase in these excerpts';
   input.setAttribute('aria-label', 'Evidence phrase');
   input.maxLength = 150;
   host.append(input, body);
@@ -115,11 +115,11 @@ export function renderReview(host, ui) {
               ? 'Matching passages'
               : p.snippet
                 ? 'No exact phrase in this excerpt.'
-                : 'Abstract unavailable.',
+                : 'Excerpt unavailable.',
           ),
         );
         for (const q of quotes) card.append(el('blockquote', q));
-      } else card.append(el('p', p.snippet || 'Abstract unavailable.'));
+      } else card.append(el('p', p.snippet || 'Excerpt unavailable.'));
       const result = el('p');
       const show = () => {
         if (p.registration)

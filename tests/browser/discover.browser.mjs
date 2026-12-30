@@ -50,6 +50,7 @@ try {
       }),
     );
     const visible = await result();
+    assert.equal(await page.$eval('[role=status] a', e=>e.href),'https://ui.adsabs.harvard.edu/search/q=black%20hole');
     assert.match(
       visible,
       /arXiv · Cached.*Fallback for NASA ADS.*New match.*2024.*Researcher.*2405.19410.*Body/s,

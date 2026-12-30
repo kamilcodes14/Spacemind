@@ -146,6 +146,23 @@ export function restoreStudy(data) {
   draft = next;
   review.splice(0, review.length, ...records);
 }
+export function comparisonScript(r) {
+  // Only numbers and row indices enter executable source. Quoted paper text
+  // and user notes stay in the raw metadata cell.
+  const pairs = r.comparisons.map(({first,second})=>{
+    const a=r.papers[first-1].entry,b=r.papers[second-1].entry;
+    return [first,second,Number(a.value),Number(a.error),Number(b.value),Number(b.error)]
+  });
+  if(!pairs.length)return '';
+  if(!pairs.flat().every(Number.isFinite))throw Error('Invalid numeric comparison.');
+  return `# Independent one-sigma errors. See the study record for units and sources.
+from math import hypot
+for i,j,x,sx,y,sy in ${JSON.stringify(pairs)}:
+    diff = x - y
+    uncertainty = hypot(sx,sy)
+    print(i,j,"difference",diff,"uncertainty",uncertainty,"sigma",abs(diff)/uncertainty)
+`;
+}
 export function renderStudy(host, { el, button, link, search }) {
   host.replaceChildren(el('h3', 'Research notebook'));
   host.style.overflowWrap = 'anywhere';
@@ -226,7 +243,7 @@ export function renderStudy(host, { el, button, link, search }) {
     el('h3', 'Compare papers'),
     el(
       'p',
-      'Review the matched abstract sentences against each paper. For numeric comparisons, transcribe the same quantity and units with independent 1σ errors.',
+      'Review the matched excerpt sentences against each paper. For numeric comparisons, transcribe the same quantity and units with independent 1σ errors.',
     ),
   );
   const output = el('div');
@@ -378,6 +395,8 @@ export function renderStudy(host, { el, button, link, search }) {
             ],
           },
         ];
+      const analysis=comparisonScript(r);
+      if(analysis)cells.push({cell_type:'code',execution_count:null,metadata:{},outputs:[],source:[analysis]});
       if (r.run)
         cells.push({
           cell_type: 'code',

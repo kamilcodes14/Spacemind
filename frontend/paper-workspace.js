@@ -320,7 +320,15 @@ async function viewPaper(id) {
     choose.onchange = () =>
       (text.textContent =
         pages[Number(choose.value)]?.text || 'No text extracted on this page.');
-    d.body.append(choose, text);
+    const addPage=button('Add excerpt to evidence review',()=>{
+      const page=pages[Number(choose.value)];
+      if(!page?.text?.trim())throw Error('This excerpt has no text to review.');
+      const m=p.metadata||{};
+      const source='My papers · '+choose.selectedOptions[0].textContent+
+        (page.text.length>12000?' · first 12,000 characters':'');
+      addPage.textContent=addToReview({title:p.title,authors:Array.isArray(m.authors)?m.authors:[],year:m.year,doi:m.doi,arxiv_id:m.arxiv_id,url:m.url,snippet:page.text.slice(0,12000)},source);
+    });
+    d.body.append(choose, addPage, text);
     choose.onchange();
   } catch (e) {
     d.body.textContent = e.message;
@@ -710,6 +718,10 @@ async function open() {
             );
             for (const warning of data.warnings || [])
               results.append(el('p', warning, 'notice'));
+            if(actual!==kind&&['ads','scholar'].includes(kind)){
+              const archive=kind==='ads'?'https://ui.adsabs.harvard.edu/search/q=':'https://www.semanticscholar.org/search?q=';
+              results.append(link(archive+encodeURIComponent(query),'Open this search on '+labels[kind]+' ↗'));
+            }
             if (data.papers.length) renderPapers(results, data.papers, [labels[actual],status,query,data.retrieved_at].filter(Boolean).join(' · '));
             else
               results.append(
