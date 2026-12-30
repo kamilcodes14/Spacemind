@@ -75,7 +75,7 @@ test('429 imposes Retry-After across workers and does not leak the key', async (
   assert.equal(n, 1);
   assert.ok(Date.parse(db.pause.leased_until) >= start + 65000);
   assert.equal(retryDelay('Thu, 01 Jan 1970 00:01:00 GMT', 1000), 59000);
-  assert.equal(retryDelay(null), 30000);
+  assert.equal(retryDelay(null), 10000);
   assert.equal(retryDelay('0'), 2000);
 });
 test('rejects unsafe hosts, aborted jobs and DB failures before contacting provider', async () => {

@@ -1,4 +1,8 @@
-import { scholarPapers, scholarFetch } from '../_shared/scholar.js';
+import {
+  scholarPapers,
+  scholarFetch,
+  scholarJSON,
+} from '../_shared/scholar.js';
 import { fetchJSON, HttpError, safeURL } from '../_shared/http.js';
 const fields = 'paperId,title,abstract,url,year,authors,externalIds';
 const normalize = (p) => ({
@@ -40,9 +44,18 @@ export async function discover(input, env, fetcher = fetch) {
         '?limit=20&fields=' +
         fields,
     ];
-    const result = await Promise.allSettled(
-      urls.map((url) => fetchJSON(url, { headers }, fetcher, 45000)),
-    );
+    // Each relationship starts its timeout only after the preceding one settles.
+    const result = [];
+    for (const url of urls) {
+      try {
+        result.push({
+          status: 'fulfilled',
+          value: await scholarJSON(fetcher, url, { headers }),
+        });
+      } catch (reason) {
+        result.push({ status: 'rejected', reason });
+      }
+    }
     const groups = {},
       warnings = [];
     result.forEach((r, i) => {
@@ -52,7 +65,11 @@ export async function discover(input, env, fetcher = fetch) {
           label +
             (r.reason?.status === 429
               ? ' rate limited. Try later.'
-              : ' could not be loaded.'),
+              : [401, 403].includes(r.reason?.status)
+                ? ' access denied.'
+                : r.reason?.name === 'TimeoutError'
+                  ? ' timed out.'
+                  : ' could not be loaded.'),
         );
         return;
       }

@@ -11,7 +11,7 @@ export function retryDelay(header, now = Date.now()) {
   const ms = /^\d+$/.test(value)
     ? Number(value) * 1000
     : Date.parse(value) - now;
-  return Number.isFinite(ms) ? Math.max(2000, ms) : 30000;
+  return Number.isFinite(ms) ? Math.max(2000, ms) : 10000;
 }
 // FIFO within a worker. All workers and functions compete for the same atomic
 // database lease. Expiry, never early release, controls the next start.
@@ -22,7 +22,7 @@ export function scholarFetch(admin, fetcher = fetch) {
     const run = async () => {
       if (new URL(url).origin !== 'https://api.semanticscholar.org')
         throw down();
-      let retried = false;
+      let retries = 0;
       for (;;) {
         if (Date.now() > expires || options.signal?.aborted) throw busy();
         const pause = await admin
@@ -54,14 +54,15 @@ export function scholarFetch(admin, fetcher = fetch) {
           signal: AbortSignal.timeout(15000),
         });
         if (response.status !== 429) return response;
-        const delay = retryDelay(response.headers.get('retry-after'));
+        const delay =
+          retryDelay(response.headers.get('retry-after')) * 2 ** retries;
         const until = new Date(Date.now() + delay);
         const written = await admin
           .from('provider_slots')
           .upsert({ key: 'scholar-pause', leased_until: until.toISOString() });
         if (written.error) throw down();
-        if (retried || until.getTime() >= expires) return response;
-        retried = true;
+        if (retries >= 1 || until.getTime() >= expires) return response;
+        retries++;
         await response.body?.cancel().catch(() => {});
         await wait(delay + 150 + Math.random() * 300);
       }
@@ -84,38 +85,7 @@ export async function scholarPapers(query, env, fetcher, admin, limit) {
   const key = env.SEMANTIC_SCHOLAR_API_KEY?.trim();
   const headers = key ? { 'x-api-key': key } : {};
   const queued = scholarFetch(admin, fetcher);
-  const read = async (url, opts) => {
-    let cause;
-    try {
-      return await fetchJSON(
-        url,
-        opts,
-        async (u, o) => {
-          try {
-            const r = await queued(u, o);
-            if (!r.ok) {
-              await r.body?.cancel().catch(() => {});
-              throw Object.assign(
-                new HttpError(r.status, 'Scholar request failed.'),
-                {
-                  stage: u.includes('/batch?')
-                    ? 'metadata batch'
-                    : 'paper search',
-                },
-              );
-            }
-            return r;
-          } catch (e) {
-            cause = e;
-            throw e;
-          }
-        },
-        45000,
-      );
-    } catch (e) {
-      throw cause || e;
-    }
-  };
+  const read = (url, opts) => scholarJSON(queued, url, opts);
   const params = new URLSearchParams({
     query,
     fields: 'paperId',
@@ -148,4 +118,37 @@ export async function scholarPapers(query, env, fetcher, admin, limit) {
   )
     throw invalid();
   return rows;
+}
+
+export async function scholarJSON(queued, url, opts) {
+  let cause;
+  try {
+    return await fetchJSON(
+      url,
+      opts,
+      async (u, o) => {
+        try {
+          const r = await queued(u, o);
+          if (!r.ok) {
+            await r.body?.cancel().catch(() => {});
+            throw Object.assign(
+              new HttpError(r.status, 'Scholar request failed.'),
+              {
+                stage: u.includes('/batch?')
+                  ? 'metadata batch'
+                  : 'paper search',
+              },
+            );
+          }
+          return r;
+        } catch (e) {
+          cause = e;
+          throw e;
+        }
+      },
+      45000,
+    );
+  } catch (e) {
+    throw cause || e;
+  }
 }

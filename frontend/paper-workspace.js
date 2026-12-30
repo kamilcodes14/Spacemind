@@ -232,7 +232,7 @@ async function graph(source) {
    if(version!==sequence||!d.dialog.open)return;
    if((data.source||'scholar')!==key)throw Error('The source changed. Retry this lookup.');
    const groups=['References','Cited by','Related papers'].filter(k=>data.groups[k]).map(k=>[k,data.groups[k]]);
-   status.textContent=label+' · '+(data.cached?'Cached':'Live')+' · '+groups.map(([k,v])=>k+' '+v.length).join(' · ');
+   status.textContent=groups.length?label+' · '+(data.cached?'Cached':'Live')+' · '+groups.map(([k,v])=>k+' '+v.length).join(' · '):label+' · Unavailable';
    if(data.related_method && data.groups['Related papers'])output.append(el('p',data.related_method,'notice'));
    for(const message of data.warnings)output.append(el('p',message,'notice'));
    output.append(el('p',key==='opencitations'?'Up to 20 DOI links per direction from OpenCitations. Paper details from NASA ADS when available. Select NASA ADS for related papers.':'Up to 20 papers per group. Dashed links show similarity only.', 'notice'));
