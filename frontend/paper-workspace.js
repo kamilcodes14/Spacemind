@@ -219,7 +219,7 @@ async function graph(source) {
   option.disabled=!ids[value];
   provider.append(option);
  }
- provider.value=ids.ads?'ads':'scholar';
+ provider.value=source.paperId||!ids.ads?'scholar':'ads';
  d.body.append(el('h3',source.title||source.source_file||shared),provider,output);
  let sequence=0;
  async function load(){
@@ -747,6 +747,7 @@ async function open() {
                     : ''),
               ),
             );
+            if(data.ordering==='citationCount')results.append(el('p','Semantic Scholar · Ordered by citation count','notice'));
             for (const warning of data.warnings || [])
               results.append(el('p', warning, 'notice'));
             if(actual!==kind&&['ads','scholar'].includes(kind)){

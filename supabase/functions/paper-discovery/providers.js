@@ -1,3 +1,4 @@
+import { scholarPapers, scholarFetch } from '../_shared/scholar.js';
 import { fetchJSON, HttpError, safeURL } from '../_shared/http.js';
 const fields = 'paperId,title,abstract,url,year,authors,externalIds';
 const normalize = (p) => ({
@@ -16,7 +17,7 @@ export async function discover(input, env, fetcher = fetch) {
   if (input?.kind === 'graph' && input.provider && input.provider !== 'scholar')
     return relationships(input, env, fetcher);
   const headers = env.SEMANTIC_SCHOLAR_API_KEY
-    ? { 'x-api-key': env.SEMANTIC_SCHOLAR_API_KEY }
+    ? { 'x-api-key': env.SEMANTIC_SCHOLAR_API_KEY.trim() }
     : {};
   if (input?.kind === 'graph') {
     const id = input.paper_id;
@@ -40,21 +41,34 @@ export async function discover(input, env, fetcher = fetch) {
         fields,
     ];
     const result = await Promise.allSettled(
-      urls.map((url) => fetchJSON(url, { headers }, fetcher)),
+      urls.map((url) => fetchJSON(url, { headers }, fetcher, 45000)),
     );
     const groups = {},
       warnings = [];
     result.forEach((r, i) => {
       const label = ['References', 'Cited by', 'Related papers'][i];
       if (r.status === 'rejected') {
-        groups[label] = [];
-        warnings.push(label + ' could not be loaded.');
+        warnings.push(
+          label +
+            (r.reason?.status === 429
+              ? ' rate limited. Try later.'
+              : ' could not be loaded.'),
+        );
         return;
       }
       const rows = i === 2 ? r.value.recommendedPapers : r.value.data;
-      groups[label] = (rows || []).map((p) =>
-        normalize(p.citedPaper || p.citingPaper || p),
-      );
+      if (!Array.isArray(rows)) {
+        warnings.push(label + ' returned invalid data.');
+        return;
+      }
+      const papers = rows
+        .map((p) => p?.citedPaper || p?.citingPaper || p)
+        .filter((p) => p?.title && Array.isArray(p.authors));
+      if (rows.length && !papers.length) {
+        warnings.push(label + ' has no usable metadata.');
+        return;
+      }
+      groups[label] = papers.slice(0, 20).map(normalize);
     });
     return {
       groups,
@@ -274,6 +288,29 @@ async function read(response, kind, limit) {
 async function search(input, env, fetcher, admin, trustedQuery) {
   const q = trustedQuery ?? validate(input),
     kind = input.kind;
+  if (kind === 'scholar' && admin && env.SEMANTIC_SCHOLAR_API_KEY?.trim()) {
+    try {
+      const records = await scholarPapers(q, env, fetcher, admin, 20);
+      return {
+        papers: unpack('scholar', JSON.stringify({ data: records })),
+        ordering: 'citationCount',
+      };
+    } catch (e) {
+      const reason =
+        { 429: 'quota', 401: 'invalid', 403: 'denied' }[e.status] ||
+        (['TimeoutError', 'AbortError'].includes(e.name)
+          ? 'timeout'
+          : 'outage');
+      const err = failure('scholar', reason, e.status === 429 ? 429 : 503);
+      if (e.stage)
+        err.message = err.message.replace(
+          'Semantic Scholar is',
+          'Semantic Scholar ' + e.stage + ' is',
+        );
+      throw err;
+    }
+  }
+  if (kind === 'scholar') fetcher = scholarFetch(admin, fetcher);
   const [url, headers] = config(kind, q, env);
   const anon =
     (kind === 'scholar' && !headers['x-api-key']) ||
@@ -337,7 +374,7 @@ async function search(input, env, fetcher, admin, trustedQuery) {
 async function live(input, env, fetcher, admin) {
   const query = validate(input),
     kind = input.kind;
-  const key = 'discover:v6:' + JSON.stringify([kind, query]);
+  const key = 'discover:v7:' + JSON.stringify([kind, query]);
   if (!admin) return search(input, env, fetcher);
   if (!pending.has(key))
     pending.set(
@@ -585,10 +622,19 @@ export async function discoverWithFallback(
 ) {
   if (input?.kind === 'graph' && input.provider && input.provider !== 'scholar')
     return relationships(input, env, fetcher, admin);
-  if (input?.kind === 'graph')
-    return cachedProvider(admin, 'discovery:v4:' + JSON.stringify(input), () =>
-      discover(input, env, fetcher),
+  if (input?.kind === 'graph') {
+    const key = 'discovery:v5:graph:' + JSON.stringify(input.paper_id);
+    if (admin && pending.has(key)) return pending.get(key);
+    const task = cachedProvider(admin, key, () =>
+      discover(input, env, scholarFetch(admin, fetcher)),
     );
+    if (!admin) return task;
+    pending.set(
+      key,
+      task.finally(() => pending.delete(key)),
+    );
+    return pending.get(key);
+  }
   try {
     return await live(input, env, fetcher, admin);
   } catch (error) {

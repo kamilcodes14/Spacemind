@@ -1,3 +1,4 @@
+import { scholarPapers, scholarFetch } from '../_shared/scholar.js';
 // Public bibliographic metadata only. Never send upload text or user identifiers.
 import { HttpError, fetchJSON } from '../_shared/http.js';
 import { cachedProvider } from '../_shared/provider-cache.js';
@@ -112,7 +113,7 @@ const endpoints = {
       url: /^https:\/\/openalex\.org\/W\d+$/i.test(p.id) ? p.id : null,
     }));
   },
-  async scholar(query, env, fetcher) {
+  async scholar(query, env, fetcher, admin) {
     const headers = env.SEMANTIC_SCHOLAR_API_KEY
       ? { 'x-api-key': env.SEMANTIC_SCHOLAR_API_KEY }
       : {};
@@ -121,12 +122,15 @@ const endpoints = {
       limit: String(MAX),
       fields: 'title,year,authors,externalIds,abstract',
     });
-    const data = await fetchJSON(
-      'https://api.semanticscholar.org/graph/v1/paper/search?' + args,
-      { headers },
-      fetcher,
-      12500,
-    );
+    const data =
+      admin && env.SEMANTIC_SCHOLAR_API_KEY?.trim()
+        ? { data: await scholarPapers(query, env, fetcher, admin, MAX) }
+        : await fetchJSON(
+            'https://api.semanticscholar.org/graph/v1/paper/search?' + args,
+            { headers },
+            scholarFetch(admin, fetcher),
+            12500,
+          );
     return compact(data.data ?? (data.total === 0 ? [] : null), (p) => ({
       title: p.title,
       year: p.year,

@@ -164,15 +164,22 @@ test('coalesces concurrent requests, caches live data only and isolates fallback
       input,
       env,
       null,
-      async () => {
+      async (url) => {
         n++;
-        return records.scholar();
+        const paperId = 'a'.repeat(40);
+        if (url.includes('/search/bulk?'))
+          return Response.json({ data: [{ paperId }] });
+        assert.match(url, /paper\/batch/);
+        return Response.json([
+          { ...(await records.scholar().json()).data[0], paperId },
+        ]);
       },
       admin,
     );
   await Promise.all([find(), find()]);
-  assert.equal(n, 1);
+  assert.equal(n, 2); // one ID lookup and one metadata batch for both callers
   assert.equal((await find()).cached, true);
+  assert.equal(n, 2);
   const ads = await discoverWithFallback(
     { kind: 'ads', query },
     {},

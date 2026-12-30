@@ -1,3 +1,4 @@
+import {scholarPapers} from './scholar.js';
 import { verifyCatalogue } from './catalogue.js';
 import { modelCandidates, completionBody, routerEnv } from './models.js';
 import { PAPER_TASKS, validatePaperRequest } from './paper-tools.js';
@@ -202,7 +203,7 @@ export async function searchWeb(query, env, fetcher = fetch) {
  * @returns {Promise<Object[]>} Abstract sources, or an empty array without a key.
  * @throws {Error} If a configured provider request fails.
  */
-export async function searchScholar(query, env, fetcher = fetch) {
+export async function searchScholar(query, env, fetcher = fetch,admin=null) {
   if (!env.SEMANTIC_SCHOLAR_API_KEY) return [];
   const url = new URL('https://api.semanticscholar.org/graph/v1/paper/search');
   url.search = new URLSearchParams({
@@ -210,7 +211,7 @@ export async function searchScholar(query, env, fetcher = fetch) {
     limit: '5',
     fields: 'title,abstract,url,year,authors,externalIds',
   }).toString();
-  const result = await fetchJSON(
+  const result = admin?{data:await scholarPapers(query.slice(0,500),env,fetcher,admin,5)}:await fetchJSON(
     url.toString(),
     { headers: { 'x-api-key': env.SEMANTIC_SCHOLAR_API_KEY } },
     fetcher,
@@ -552,7 +553,7 @@ export async function research(input, history, deps) {
     // labelled abstracts; it never masquerades as full-text paper access.
     const [local, scholar] = await Promise.allSettled([
       lookupPapers(query),
-      searchScholar(query, env, fetcher),
+      searchScholar(query, env, fetcher,deps.admin),
     ]);
     if (local.status === 'fulfilled') sources.push(...local.value);
     else {
