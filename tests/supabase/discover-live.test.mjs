@@ -1,3 +1,4 @@
+import {searchLiterature} from '../../supabase/functions/paper-discovery/literature.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -179,6 +180,13 @@ test('coalesces concurrent requests, caches live data only and isolates fallback
   await Promise.all([find(), find()]);
   assert.equal(n, 2); // one ID lookup and one metadata batch for both callers
   assert.equal((await find()).cached, true);
+  const gap=await searchLiterature({query},env,admin,async url=>{
+    if(url.includes('semanticscholar'))n++;
+    return new Response('',{status:503});
+  });
+  const shared=gap.sources.find(s=>s.id==='scholar');
+  assert.equal(shared.cached,true);
+  assert.equal(shared.papers[0].excerpt,'Evidence');
   assert.equal(n, 2);
   const ads = await discoverWithFallback(
     { kind: 'ads', query },

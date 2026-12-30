@@ -388,7 +388,7 @@ async function search(input, env, fetcher, admin, trustedQuery) {
   }
 }
 // Share only public, validated archive results. Library lookups use the caller's JWT.
-async function live(input, env, fetcher, admin) {
+export async function live(input, env, fetcher, admin) {
   const query = validate(input),
     kind = input.kind;
   const key = 'discover:v7:' + JSON.stringify([kind, query]);

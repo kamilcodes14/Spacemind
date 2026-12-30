@@ -1,3 +1,4 @@
+import { live } from './providers.js';
 import { scholarPapers, scholarFetch } from '../_shared/scholar.js';
 // Public bibliographic metadata only. Never send upload text or user identifiers.
 import { HttpError, fetchJSON } from '../_shared/http.js';
@@ -161,6 +162,31 @@ export async function searchLiterature(
   const sources = await Promise.all(
     Object.entries(endpoints).map(async ([id, search]) => {
       try {
+        // Share Discover's public hits and in-flight work. Never include a fallback.
+        if (
+          id === 'scholar' &&
+          admin &&
+          env.SEMANTIC_SCHOLAR_API_KEY?.trim() &&
+          query.length <= 100
+        ) {
+          const result = await live(
+            { kind: 'scholar', query },
+            env,
+            fetcher,
+            admin,
+          );
+          return {
+            id,
+            status: 'ok',
+            retrieved: result.retrieved_at,
+            cached: !!result.cached,
+            papers: compact(result.papers, (p) => ({
+              ...p,
+              arxiv: p.arxiv_id,
+              excerpt: p.snippet,
+            })),
+          };
+        }
         const data = await cachedProvider(
           admin,
           'literature:v1:' + id + ':' + query,
