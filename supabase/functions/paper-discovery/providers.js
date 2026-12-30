@@ -13,6 +13,8 @@ const normalize = (p) => ({
   snippet: (p.abstract || '').slice(0, 12000),
 });
 export async function discover(input, env, fetcher = fetch) {
+  if (input?.kind === 'graph' && input.provider && input.provider !== 'scholar')
+    return relationships(input, env, fetcher);
   const headers = env.SEMANTIC_SCHOLAR_API_KEY
     ? { 'x-api-key': env.SEMANTIC_SCHOLAR_API_KEY }
     : {};
@@ -54,7 +56,12 @@ export async function discover(input, env, fetcher = fetch) {
         normalize(p.citedPaper || p.citingPaper || p),
       );
     });
-    return { groups, warnings };
+    return {
+      groups,
+      warnings,
+      source: 'scholar',
+      fallback: warnings.length > 0,
+    };
   }
   return search(input, env, fetcher);
 }
@@ -130,7 +137,7 @@ function config(kind, q, env) {
       'https://api.adsabs.harvard.edu/v1/search/query?' +
         new URLSearchParams({
           q,
-          rows: '20',
+          rows: q.startsWith('doi:') && q.includes(' OR doi:') ? '40' : '20',
           fl: 'bibcode,title,author,year,abstract,doi,identifier',
         }),
       headers,
@@ -162,7 +169,7 @@ function abstract(index) {
       if (Number.isInteger(i) && i >= 0 && i < 6000) words[i] = word;
   return words.join(' ').trim().slice(0, 12000);
 }
-function unpack(kind, text) {
+function unpack(kind, text, limit = 20) {
   if (kind === 'arxiv') {
     const papers = parseArxiv(text, { includeDoi: true });
     if (
@@ -188,7 +195,7 @@ function unpack(kind, text) {
     (!rows.length && (d.total || d.response?.numFound || d.meta?.count) > 0)
   )
     throw Error();
-  return rows.slice(0, 20).map((p) => {
+  return rows.slice(0, limit).map((p) => {
     if (kind === 'scholar') {
       if (!p.title?.trim()) throw Error();
       const r = normalize(p);
@@ -225,6 +232,7 @@ function unpack(kind, text) {
       arxiv_id: ads
         ? p.identifier?.find((i) => /^arxiv:/i.test(i))?.slice(6) || null
         : null,
+      ...(ads ? { bibcode: p.bibcode } : {}),
       archive_url: ads ? null : p.id,
       origin: ads ? 'ads_abstract' : 'openalex_abstract',
       url: ads
@@ -240,7 +248,7 @@ function unpack(kind, text) {
     };
   });
 }
-async function read(response, kind) {
+async function read(response, kind, limit) {
   const reader = response.body?.getReader(),
     decoder = new TextDecoder();
   let n = 0,
@@ -258,13 +266,13 @@ async function read(response, kind) {
     await reader.cancel().catch(() => {});
   }
   try {
-    return unpack(kind, text + decoder.decode());
+    return unpack(kind, text + decoder.decode(), limit);
   } catch {
     throw failure(kind, 'malformed');
   }
 }
-async function search(input, env, fetcher, admin) {
-  const q = validate(input),
+async function search(input, env, fetcher, admin, trustedQuery) {
+  const q = trustedQuery ?? validate(input),
     kind = input.kind;
   const [url, headers] = config(kind, q, env);
   const anon =
@@ -282,10 +290,16 @@ async function search(input, env, fetcher, admin) {
       const res = await fetcher(url, {
         headers,
         redirect: 'error',
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(
+          trustedQuery?.startsWith('similar(') ? 26000 : 10000,
+        ),
       });
       if (res.ok) {
-        const papers = await read(res, kind);
+        const papers = await read(
+          res,
+          kind,
+          trustedQuery?.includes(' OR doi:') ? 40 : 20,
+        );
         if (
           papers.some(
             (p) =>
@@ -308,7 +322,7 @@ async function search(input, env, fetcher, admin) {
         throw failure(kind, 'outage');
     } catch (e) {
       if (e instanceof HttpError) throw e;
-      if (attempt)
+      if (attempt || trustedQuery?.startsWith('similar('))
         throw failure(
           kind,
           ['AbortError', 'TimeoutError'].includes(e.name)
@@ -342,6 +356,226 @@ async function live(input, env, fetcher, admin) {
     );
   return pending.get(key);
 }
+const validDOI = /^10\.\d{4,9}\/[a-z0-9._;()/:+~-]{1,175}$/i;
+function seedIdentifier(id, provider) {
+  if (typeof id === 'string' && id.length <= 190) {
+    const doi = id.slice(4).toLowerCase();
+    if (
+      id.startsWith('DOI:') &&
+      validDOI.test(doi) &&
+      !doi.split('/').some((x) => !x || x === '.' || x === '..')
+    )
+      return { doi, query: 'doi:"' + doi + '"' };
+    if (provider === 'ads') {
+      if (/^BIBCODE:\d{4}[a-z0-9.&+_-]{15}$/i.test(id))
+        return { query: 'bibcode:"' + id.slice(8) + '"' };
+      if (/^ARXIV:(?:\d{4}\.\d{4,5}|[a-z.-]+\/\d{7})(?:v\d+)?$/i.test(id))
+        return {
+          query: 'identifier:"arXiv:' + id.slice(6).replace(/v\d+$/i, '') + '"',
+        };
+    }
+  }
+  throw new HttpError(
+    422,
+    provider === 'ads'
+      ? 'Select a valid ADS record, DOI or arXiv ID.'
+      : 'OpenCitations needs a DOI.',
+  );
+}
+function parseEdges(edges, doi, relation) {
+  if (!Array.isArray(edges)) throw Error();
+  const ids = new Set();
+  const getDOI = (value) =>
+    value
+      .split(/\s+/)
+      .find((s) => /^doi:/i.test(s))
+      ?.slice(4)
+      .toLowerCase();
+  for (const edge of edges) {
+    const incoming = relation === 'citations';
+    if (getDOI(incoming ? edge.cited : edge.citing) !== doi) throw Error();
+    const other = getDOI(incoming ? edge.citing : edge.cited);
+    if (other && validDOI.test(other) && other !== doi) ids.add(other);
+    if (ids.size === 20) break;
+  }
+  return [...ids].map((id) => ({
+    title: 'DOI ' + id,
+    doi: id,
+    url: 'https://doi.org/' + id,
+    authors: [],
+    snippet: '',
+    origin: 'opencitations',
+    identifier_only: true,
+  }));
+}
+async function openEdges(doi, relation, fetcher) {
+  const url =
+    'https://api.opencitations.net/index/v2/' +
+    relation +
+    '/doi:' +
+    encodeURIComponent(doi).replaceAll('%2F', '/');
+  try {
+    const data = await fetchJSON(
+      url,
+      { headers: { Accept: 'application/json' }, redirect: 'error' },
+      fetcher,
+      18000,
+    );
+    return parseEdges(data, doi, relation);
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(
+      503,
+      'OpenCitations returned an invalid relationship list.',
+    );
+  }
+}
+async function relationships(input, env, fetcher, admin) {
+  const provider = input.provider;
+  if (!['ads', 'opencitations'].includes(provider))
+    throw new HttpError(422, 'Unknown citation provider.');
+  const { doi, query } = seedIdentifier(input.paper_id, provider);
+  const key = 'relations:v1:' + provider + ':' + query;
+  if (admin && pending.has(key)) return pending.get(key);
+  const load = async () => {
+    const ads = provider === 'ads';
+    const ops = [
+      ['References', 'references'],
+      ['Cited by', 'citations'],
+    ];
+    if (ads) ops.push(['Related papers', 'similar']);
+    const lookup = async (q) =>
+      (await search({ kind: 'ads' }, env, fetcher, null, q)).papers;
+    let relatedMethod = 'ADS abstract similarity';
+    const results = await Promise.allSettled(
+      ops.map(async ([, op]) => {
+        if (!ads) return openEdges(doi, op, fetcher);
+        let papers;
+        try {
+          papers = await lookup(op + '(' + query + ')');
+        } catch (e) {
+          if (op !== 'similar' || !['timeout', 'outage'].includes(e.reason))
+            throw e;
+          const [seed] = await lookup(query);
+          if (!seed) throw e;
+          const terms = [
+            ...new Set(seed.title.toLowerCase().match(/[a-z0-9]{3,}/g) || []),
+          ]
+            .filter(
+              (t) =>
+                ![
+                  'the',
+                  'with',
+                  'from',
+                  'and',
+                  'for',
+                  'into',
+                  'using',
+                  'based',
+                  'results',
+                  'are',
+                  'their',
+                  'this',
+                  'its',
+                  'how',
+                  'new',
+                  'first',
+                  'era',
+                  'study',
+                ].includes(t),
+            )
+            .slice(0, 8);
+          if (terms.length < 2) throw e;
+          papers = (
+            await lookup(
+              '(' + terms.map((t) => 'title:"' + t + '"').join(' OR ') + ')',
+            )
+          ).filter(
+            (p) =>
+              p.bibcode !== seed.bibcode &&
+              terms.filter((t) =>
+                p.title
+                  .toLowerCase()
+                  .split(/[^a-z0-9]+/)
+                  .includes(t),
+              ).length >= 2,
+          );
+          relatedMethod =
+            'ADS similarity unavailable. Related papers use shared title terms from NASA ADS.';
+        }
+        return papers.filter(
+          (p) =>
+            !(doi && p.doi?.toLowerCase() === doi) &&
+            'BIBCODE:' + p.bibcode !== input.paper_id &&
+            (!p.arxiv_id || 'ARXIV:' + p.arxiv_id !== input.paper_id),
+        );
+      }),
+    );
+    const groups = {},
+      warnings = [];
+    for (const [i, [label]] of ops.entries()) {
+      const r = results[i];
+      if (r.status === 'fulfilled') groups[label] = r.value;
+      else
+        warnings.push(
+          label +
+            ' — ' +
+            (r.reason instanceof HttpError
+              ? r.reason.message
+              : 'Lookup unavailable.'),
+        );
+    }
+    if (!Object.keys(groups).length)
+      throw new HttpError(results[0].reason.status || 503, warnings.join(' '));
+    // Fetch bibliographic metadata in one bounded ADS request. Never infer an edge from a title match.
+    if (!ads && env.ADS_API_TOKEN?.trim()) {
+      const ids = [
+        ...new Set(
+          Object.values(groups)
+            .flat()
+            .map((p) => p.doi),
+        ),
+      ];
+      if (ids.length && ids.join('').length < 4000) {
+        try {
+          const papers = await lookup(
+            ids.map((id) => 'doi:"' + id + '"').join(' OR '),
+          );
+          const byDOI = new Map(papers.map((p) => [p.doi?.toLowerCase(), p]));
+          for (const list of Object.values(groups))
+            for (const [i, p] of list.entries()) {
+              const match = byDOI.get(p.doi);
+              if (match)
+                list[i] = {
+                  ...match,
+                  origin: 'opencitations',
+                  metadata_source: 'NASA ADS',
+                };
+            }
+        } catch {
+          warnings.push(
+            'ADS metadata unavailable. OpenCitations DOI links are still available.',
+          );
+        }
+      }
+    }
+    return {
+      source: provider,
+      groups,
+      warnings,
+      retrieved_at: new Date().toISOString(),
+      related_method: ads ? relatedMethod : null,
+      fallback: warnings.length > 0 || relatedMethod.includes('unavailable'),
+    };
+  };
+  if (!admin) return load();
+  const result = cachedProvider(admin, key, load, { ttl: 900 }).finally(() =>
+    pending.delete(key),
+  );
+  pending.set(key, result);
+  return result;
+}
+
 export async function discoverWithFallback(
   input,
   env,
@@ -349,8 +583,10 @@ export async function discoverWithFallback(
   fetcher = fetch,
   admin = null,
 ) {
+  if (input?.kind === 'graph' && input.provider && input.provider !== 'scholar')
+    return relationships(input, env, fetcher, admin);
   if (input?.kind === 'graph')
-    return cachedProvider(admin, 'discovery:v3:' + JSON.stringify(input), () =>
+    return cachedProvider(admin, 'discovery:v4:' + JSON.stringify(input), () =>
       discover(input, env, fetcher),
     );
   try {

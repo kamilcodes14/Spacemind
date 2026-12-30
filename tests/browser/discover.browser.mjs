@@ -69,6 +69,19 @@ try {
       jobs[3].resolve({ source: 'scholar', papers: [] }),
     );
     assert.match(await result(), /No matches in Semantic Scholar/);
+    await page.select(provider, 'ads');
+    await page.$eval('form', f => f.requestSubmit());
+    await page.evaluate(() => jobs[4].resolve({source:'ads',papers:[{title:'Example',doi:'10.1234/seed',authors:[]}]}));
+    await page.evaluate(() => [...document.querySelectorAll('article button')].find(b=>b.textContent==='Citations / related').click());
+    const select='[aria-label="Citation source"]';
+    assert.equal(await page.$eval(select,e=>e.value),'ads');
+    await page.select(select,'opencitations');
+    await page.evaluate(() => jobs[6].resolve({source:'opencitations',warnings:[],groups:{References:[],'Cited by':[{title:'DOI 10.1234/test',doi:'10.1234/test',url:'https://doi.org/10.1234/test',identifier_only:true}]}}));
+    await page.evaluate(() => jobs[5].reject(Error('Late ADS error')));
+    const content=await page.$eval('dialog:last-of-type .research-body',e=>e.innerText);
+    assert.match(content,/OpenCitations · Live/);
+    assert.match(content,/DOI 10.1234\/test/);
+    assert.doesNotMatch(content,/Late ADS error|Save paper/);
     await page.close();
     console.log(
       width,

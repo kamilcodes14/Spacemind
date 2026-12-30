@@ -190,7 +190,7 @@ function graphView(source, groups) {
     },
     'Cited by',
   );
-  add(
+  if(groups['Related papers'])add(
     'text',
     {
       x: 380,
@@ -205,37 +205,63 @@ function graphView(source, groups) {
   return svg;
 }
 async function graph(source) {
-  const id = source.arxiv_id
-    ? 'ARXIV:' + source.arxiv_id
-    : source.doi
-      ? 'DOI:' + source.doi
-      : source.paperId || null;
-  if (!id)
-    throw Error(
-      'This source has no supported paper identifier. Use Discover to find its record.',
-    );
-  const d = dialog('Citation graph and related papers');
-  d.body.textContent = 'Loading references, citations and related papers…';
-  try {
-    const result = await request('/discovery', { kind: 'graph', paper_id: id });
-    d.body.replaceChildren();
-    d.body.append(graphView(source, result.groups));
-    d.body.append(
-      el(
-        'p',
-        'Links show the first 20 results per relationship; this is not a complete citation network.',
-        'notice',
-      ),
-    );
-    for (const [group, items] of Object.entries(result.groups)) {
-      d.body.append(el('h3', group));
-      renderPapers(d.body, items);
-    }
-    if (result.warnings.length)
-      d.body.append(el('p', result.warnings.join(' '), 'notice'));
-  } catch (e) {
-    d.body.textContent = e.message;
+ const doi = source.doi?.replace(/^https?:\/\/(?:dx\.)?doi.org\//i,'').trim();
+ const bibcode=source.bibcode || source.url?.match(/^https:\/\/ui\.adsabs\.harvard\.edu\/abs\/([^/]+)/i)?.[1];
+ const shared=doi?'DOI:'+doi:source.arxiv_id?'ARXIV:'+source.arxiv_id:null;
+ const ids={ads:bibcode?'BIBCODE:'+bibcode:shared,opencitations:doi?'DOI:'+doi:null,scholar:source.paperId||shared};
+ if(!ids.ads&&!ids.scholar)throw Error('Choose a paper with an ADS record, DOI, arXiv or Semantic Scholar ID.');
+ const d=dialog('Citation graph and related papers');
+ const provider=el('select'), output=el('div');
+ provider.setAttribute('aria-label','Citation source');
+ for(const [value,label] of [['ads','NASA ADS'],['opencitations','OpenCitations'],['scholar','Semantic Scholar (optional)']]){
+  const option=el('option',label+(ids[value]?'':value==='opencitations'?' · DOI required':' · ID required'));
+  option.value=value;
+  option.disabled=!ids[value];
+  provider.append(option);
+ }
+ provider.value=ids.ads?'ads':'scholar';
+ d.body.append(el('h3',source.title||source.source_file||shared),provider,output);
+ let sequence=0;
+ async function load(){
+  const version=++sequence, key=provider.value, label=provider.selectedOptions[0].textContent;
+  const status=el('p','Loading '+label+'…','notice');
+  status.setAttribute('role','status');
+  output.replaceChildren(status);
+  try{
+   const data=await request('/discovery',{kind:'graph',provider:key,paper_id:ids[key]});
+   if(version!==sequence||!d.dialog.open)return;
+   if((data.source||'scholar')!==key)throw Error('The source changed. Retry this lookup.');
+   const groups=['References','Cited by','Related papers'].filter(k=>data.groups[k]).map(k=>[k,data.groups[k]]);
+   status.textContent=label+' · '+(data.cached?'Cached':'Live')+' · '+groups.map(([k,v])=>k+' '+v.length).join(' · ');
+   if(data.related_method && data.groups['Related papers'])output.append(el('p',data.related_method,'notice'));
+   for(const message of data.warnings)output.append(el('p',message,'notice'));
+   output.append(el('p',key==='opencitations'?'Up to 20 DOI links per direction from OpenCitations. Paper details from NASA ADS when available. Select NASA ADS for related papers.':'Up to 20 papers per group. Dashed links show similarity only.', 'notice'));
+   if(groups.some(([,items])=>items.length))output.append(graphView(source,data.groups));
+   const sections=el('div');
+   const tabs=el('div');
+   Object.assign(tabs.style,{display:'flex',flexWrap:'wrap',gap:'6px'});
+   const controls=[];
+   function display(group,items){
+    controls.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.group===group)));
+    sections.replaceChildren(el('h3',group));
+    renderPapers(sections,items,label+' · '+group);
+   }
+   for(const [group,items] of groups){
+    const b=button(group+' ('+items.length+')',()=>display(group,items));
+    b.dataset.group=group; controls.push(b);tabs.append(b);
+   }
+   output.append(tabs,sections);
+   const first=groups.find(([,v])=>v.length)||groups[0];
+   if(first)display(...first);
+   if(data.warnings.length||data.fallback)output.append(button('Retry lookup',load));
+  }catch(e){
+   if(version!==sequence||!d.dialog.open)return;
+   status.textContent=label+' · '+e.message;
+   output.append(button('Retry lookup',load));
   }
+ }
+ provider.onchange=load;
+ await load();
 }
 function dialog(title) {
   const d = el('dialog', null, 'research-dialog'),
@@ -255,6 +281,11 @@ function renderPapers(host, items, source='Citation graph') {
   if (!items.length) host.append(el('p', 'No records returned.'));
   for (const p of items) {
     const card = el('article', null, 'resource-card');
+    if(p.identifier_only){
+      card.append(link(p.url,p.title),el('p','OpenCitations · DOI only'),button('Citations / related',()=>graph(p)));
+      host.append(card);
+      continue;
+    }
     card.append(
       link(p.url, p.title || 'Paper'),
       ...(p.archive_url && p.archive_url !== p.url
