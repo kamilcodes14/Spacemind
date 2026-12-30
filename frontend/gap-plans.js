@@ -25,6 +25,12 @@ export function studyProposal(description, context = '') {
     analysis,
     terms,
   });
+  if(/stellar streams?|tidal tails?|globular cluster|GD-1/i.test(context+' '+text)&&/less certain|tentative|foreground|proper motions/i.test(text))return propose(
+    'Does the candidate structure remain distinct after modelling foreground contamination?',
+    'Fit a stream track using only the high-confidence segment. Predict positions and proper motions in a held-out segment using Gaia astrometric covariances.',
+    'Use equal-area offset fields matched for extinction, magnitude and survey completeness. Repeat with alternative proper-motion cuts.',
+    'Estimate excess counts with a block bootstrap. Test candidate membership with independent radial velocities before claiming a detection.',
+    'Gaia tidal tails foreground contamination radial velocities');
   const inject =
     'Inject identical transit signals into paired light curves. Keep depth, noise and the detection threshold fixed.';
   const compare =

@@ -52,7 +52,7 @@ export function inspectAbstract(text) {
       /\b(find|found|report|detect\w*|show|estimate|conclude|results?|evidence)\b/i,
     ),
     limitation: find(
-      /\b(future|limited|limitation\w*|unclear|remains? unknown|further|uncertain|poorly understood|cannot|unresolved)\b/i,
+      /\b(future|limited|limitation\w*|unclear|remains? unknown|further|uncertain|less certain|cannot exclude|not well matched|poorly understood|cannot|unresolved)\b/i,
     ),
   };
 }
@@ -70,6 +70,13 @@ export function propose(topic, papers) {
     d.analysis =
       'Compare area-normalized counts with a bootstrap over sky segments. Report sensitivity to selection and foreground contamination.';
     d.terms = keywords(topic) + ' Gaia selection function';
+  }
+  if(/stellar streams?|gd[- ]?1/i.test(topic)&&/machine learning|classifier|\bML\b|neural/i.test(topic)){
+    d.hypothesis='At the same false-positive rate, the classifier recovers more injected streams than a matched-filter baseline. The null predicts no improvement.';
+    d.design='Use Gaia DR3 positions, proper motions, colours and uncertainties. Mask known streams and inject synthetic tracks spanning distance, width and surface density. Split by sky region and entire track before training. Reserve unseen fields for testing.';
+    d.control='Use matched blank fields and a matched filter on the same stars. Set the threshold on validation fields only. Treat astrometric cuts as quality filters, not membership criteria.';
+    d.analysis='Measure completeness versus surface density, precision and false positives per square degree. Use a paired bootstrap over sky segments. Check candidates against known catalogues, dust and scanning patterns, then seek independent spectroscopy.';
+    d.terms='Gaia stellar stream detection completeness';
   }
   return d;
 }

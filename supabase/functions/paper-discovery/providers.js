@@ -1,3 +1,4 @@
+import {archiveText} from '../_shared/archive-text.js';
 import {
   scholarPapers,
   scholarFetch,
@@ -239,7 +240,7 @@ function unpack(kind, text, limit = 20) {
       return r;
     }
     const ads = kind === 'ads',
-      title = ads ? p.title?.[0] : p.title;
+      title = ads ? archiveText(p.title?.[0]) : p.title;
     if (
       !title?.trim() ||
       (ads
@@ -274,7 +275,7 @@ function unpack(kind, text, limit = 20) {
           ? safeURL('https://doi.org/' + doi)
           : safeURL(p.primary_location?.landing_page_url) || p.id,
       snippet: ads
-        ? (p.abstract || '').slice(0, 12000)
+        ? archiveText(p.abstract).slice(0,12000)
         : abstract(p.abstract_inverted_index),
     };
   });
@@ -391,7 +392,7 @@ async function search(input, env, fetcher, admin, trustedQuery) {
 export async function live(input, env, fetcher, admin) {
   const query = validate(input),
     kind = input.kind;
-  const key = 'discover:v7:' + JSON.stringify([kind, query]);
+  const key = (kind==='ads'?'discover:v8:':'discover:v7:') + JSON.stringify([kind, query]);
   if (!admin) return search(input, env, fetcher);
   if (!pending.has(key))
     pending.set(
@@ -489,7 +490,7 @@ async function relationships(input, env, fetcher, admin) {
   if (!['ads', 'opencitations'].includes(provider))
     throw new HttpError(422, 'Unknown citation provider.');
   const { doi, query } = seedIdentifier(input.paper_id, provider);
-  const key = 'relations:v1:' + provider + ':' + query;
+  const key = 'relations:v2:' + provider + ':' + query;
   if (admin && pending.has(key)) return pending.get(key);
   const load = async () => {
     const ads = provider === 'ads';

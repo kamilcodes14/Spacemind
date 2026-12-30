@@ -105,6 +105,7 @@ export function classifySource(s) {
       publication_status: 'nasa_technical_report',
       evidence_label: 'Abstract only · NASA technical report',
     };
+  if(o==='ads_abstract')return {evidence_kind:'abstract',publication_status:'unknown',evidence_label:'Abstract only · NASA ADS record'};
   if (o === 'semantic_scholar_abstract')
     return {
       evidence_kind: 'abstract',
