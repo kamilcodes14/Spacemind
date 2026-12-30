@@ -123,3 +123,23 @@ test('study desk separates observations, plans and gaps', () => {
   );
   assert.equal(report().topic, 'Test');
 });
+test('SIMBAD preserves the cone on a missing endpoint and labels its mirror', async () => {
+  const tool = {kind: 'simbad', params: {ra: 83.633, dec: 22.0145, radius: 0.02}};
+  const urls = [];
+  const result = await queryProvider(tool, async url => {
+    urls.push(new URL(url));
+    if(urls.length===1)return new Response(null,{status:404});
+    return Response.json({metadata:[{name:'main_id'}],data:[['M 1']]});
+  });
+  assert.equal(urls.length,2);
+  assert.equal(urls[0].search,urls[1].search);
+  assert.equal(urls[1].hostname,'simbad.idia.ac.za');
+  assert.equal(result.source,urls[1].href);
+  assert.match(result.provider,/IDIA/);
+  assert.equal(result.rows[0].main_id,'M 1');
+  for(const status of [400,401,403,429]){
+    let calls=0;
+    await assert.rejects(queryProvider(tool,async()=>{calls++;return new Response(null,{status})}));
+    assert.equal(calls,1)
+  }
+});

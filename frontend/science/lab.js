@@ -38,7 +38,7 @@ const titles = {
 const defaults = {
   ...advancedDefaults,
   calculator:{}, profile:{filename:'measurements.csv'},
-  gaia: { ra: 56.75, dec: 24.12, radius: 1 },
+  gaia: { ra: 56.75, dec: 24.12, radius: 0.1 },
   esa: { ra: 83.633, dec: 22.0145, radius: 0.5 },
   simbad: { ra: 83.633, dec: 22.0145, radius: 0.02 },
   vizier: { ra: 56.75, dec: 24.12, radius: 0.1 },

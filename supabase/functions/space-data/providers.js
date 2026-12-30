@@ -4,7 +4,11 @@ const endpoints={horizons:'https://ssd.jpl.nasa.gov/api/horizons.api',mast:'http
 // Bounded responses, request timeouts, and fixed upstream hosts. Never proxy user URLs.
 async function get(url,fetcher,options={}){
  const response=await fetcher(url,{...options,signal:AbortSignal.timeout(25000),headers:{Accept:'application/json',...options.headers}});
- if(!response.ok||!response.body)throw new HttpError(response.status===429?429:503,'This data source is temporarily unavailable. Please try again later.');
+ if(!response.ok||!response.body){
+  const error=new HttpError(response.status===429?429:503,'This data source is temporarily unavailable. Please try again later.');
+  error.upstreamStatus=response.status;
+  throw error;
+ }
  const reader=response.body.getReader();let size=0,text='';const decoder=new TextDecoder();
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>3_000_000){await reader.cancel();throw new HttpError(503,'The data source returned too much data. Narrow your query.');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();
  try{return JSON.parse(text.replace(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,token=>/^-?\d{16,}$/.test(token)?JSON.stringify(token):token));}catch{throw new HttpError(503,'The data source returned an unreadable response.');}
@@ -75,13 +79,25 @@ export async function queryProvider(input,fetcher=fetch,env={}){
  let tool;try{tool=validateTool(input);}catch(e){throw new HttpError(422,e.message);}const {kind,params:p}=tool;
  const retrieved_at=new Date().toISOString();
  if(['gaia','esa','simbad','vizier','exoplanets'].includes(kind)){
-  const {u,provider}=catalogueQuery(tool);
+  let {u,provider}=catalogueQuery(tool);
   let data;
   try{
-   data=await get(u,fetcher);
+   try{
+    data=await get(u,fetcher);
+   }catch(error){
+    // Replicate only the same public cone query after an unavailable endpoint.
+    // Never switch mirrors on throttling, auth, or rejected query syntax.
+    if(kind!=='simbad'||![404,502,503,504].includes(error.upstreamStatus))throw error;
+    const mirror=new URL(u);
+    mirror.hostname='simbad.idia.ac.za';
+    u=mirror.href;
+    provider='CDS SIMBAD · IDIA mirror';
+    data=await get(u,fetcher);
+   }
   }catch(e){
    if(e.status===429)throw new HttpError(429,provider+' rate limit reached. Try later.');
    if(e.name==='TimeoutError'||e.name==='AbortError')throw new HttpError(504,provider+' timed out. Try a narrower search.');
+   if(e.upstreamStatus)throw new HttpError(503,provider+' returned HTTP '+e.upstreamStatus+'. The catalogue query did not complete.');
    if(e instanceof HttpError)throw e;
    throw new HttpError(503,provider+' could not be reached.');
   }
