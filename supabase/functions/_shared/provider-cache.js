@@ -35,6 +35,7 @@ export async function cachedProvider(
   }
   try {
     const data = await load();
+    if (data?.fallback === true) return data;
     const write = await admin.from('provider_cache').upsert({
       key: hash,
       value: data,

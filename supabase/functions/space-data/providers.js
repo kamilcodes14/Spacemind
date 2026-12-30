@@ -64,18 +64,19 @@ function weatherRecords(name, raw) {
 function recent(rows,count) { return rows.slice(-count); }
 // CDS ASU table output has a metadata block and three schema lines. Never
 // convert Gaia source IDs to JS numbers, even when they look like integers.
-export function parseVizier(text) {
+export function parseVizier(text,hr=false) {
  const invalid=()=>{throw new HttpError(503,'VizieR returned an incomplete Gaia table.')};
  if(!/^#Name:\s*I\/355\/gaiadr3\s*$/m.test(text)||/^#.*(?:Error=|QUERY_STATUS=ERROR)/im.test(text)) invalid();
  const lines=text.split(/\r?\n/).filter(s=>s.trim()&&!s.startsWith('#'));
- const fields=['Source','RA_ICRS','DE_ICRS','Plx','Gmag'];
- if(lines.length<3||lines.length>103||lines[0].trim()!==fields.join('\t')||
-    lines[1].trim()!=='deg\tdeg\tmas\tmag'||!/^(-+\t){4}-+$/.test(lines[2]))invalid();
+ const fields=hr?['Source','RA_ICRS','DE_ICRS','Plx','e_Plx','Gmag','BP-RP']:['Source','RA_ICRS','DE_ICRS','Plx','Gmag'];
+ if(lines.length<3||lines.length>(hr?203:103)||lines[0].trim()!==fields.join('\t')||
+    lines[1].trim()!==(hr?'deg\tdeg\tmas\tmas\tmag\tmag':'deg\tdeg\tmas\tmag')||
+    lines[2].split('\t').length!==fields.length||!/^(-+\t)+-+$/.test(lines[2]))invalid();
  return lines.slice(3).map(line=>{
   const cells=line.split('\t').map(s=>s.trim());
-  if(cells.length!==5||!/^\d{1,19}$/.test(cells[0]))invalid();
+  if(cells.length!==fields.length||!/^\d{1,19}$/.test(cells[0]))invalid();
   const row={Source:cells[0]};
-  for(let i=1;i<5;i++){
+  for(let i=1;i<fields.length;i++){
    const n=finite(cells[i]);
    if(n===null&&(cells[i]||i<3))invalid();
    row[fields[i]]=n
@@ -111,8 +112,21 @@ export async function queryProvider(input,fetcher=fetch,env={}){
    try{
     data=kind==='vizier'?await get(u,fetcher,{headers:{Accept:'text/tab-separated-values, text/plain'}},parseVizier):await get(u,fetcher);
    }catch(error){
-    // Replicate only the same public cone query after an unavailable endpoint.
-    // Never switch mirrors on throttling, auth, or rejected query syntax.
+    // Never switch sources on throttling, auth or invalid query syntax.
+    if(kind==='gaia'&&([502,503,504].includes(error.upstreamStatus)||error.name==='TimeoutError')){
+     const mirror=new URL(catalogueQuery({kind:'vizier',params:p}).u);
+     mirror.searchParams.set('-out','Source,RA_ICRS,DE_ICRS,Plx,e_Plx,Gmag,BP-RP');
+     mirror.searchParams.set('-out.max','200');
+     mirror.searchParams.set('Plx','>0');
+     u=mirror.href;
+     provider='Gaia DR3 · VizieR CfA fallback';
+     const sample=await get(u,fetcher,{headers:{Accept:'text/tab-separated-values, text/plain'}},text=>parseVizier(text,true));
+     const rows=sample.filter(r=>r.Plx>0&&r.e_Plx>0&&r.Plx/r.e_Plx>10&&r['BP-RP']!==null)
+      .map(r=>({source_id:r.Source,ra:r.RA_ICRS,dec:r.DE_ICRS,parallax:r.Plx,
+       parallax_over_error:r.Plx/r.e_Plx,phot_g_mean_mag:r.Gmag,bp_rp:r['BP-RP']}));
+     return {kind,provider,source:u,retrieved_at,request:p,rows,fallback:true,
+      note:'ESA unavailable. VizieR returned '+sample.length+' positive-parallax records (limit 200 before cuts). Using rounded parallax and error in mas, requiring ratio > 10 and measured BP−RP. This subset may differ from ESA. No extinction or membership correction.'};
+    }
     if(kind!=='simbad'||![404,502,503,504].includes(error.upstreamStatus))throw error;
     const mirror=new URL(u);
     mirror.hostname='simbad.idia.ac.za';

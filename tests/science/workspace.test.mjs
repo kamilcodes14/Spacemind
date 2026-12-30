@@ -165,3 +165,26 @@ test('comparison exports use numeric data and exclude paper text from code',()=>
  r.papers[0].entry.value='malformed';
  assert.throws(()=>comparisonScript(r));
 });
+test('Gaia fallback keeps cone, applies cuts to bounded sample, and reports provenance',async()=>{
+ const tool={kind:'gaia',params:{ra:56.75,dec:24.12,radius:.1}};
+ const header='#Name: I/355/gaiadr3\nSource\tRA_ICRS\tDE_ICRS\tPlx\te_Plx\tGmag\tBP-RP\n \tdeg\tdeg\tmas\tmas\tmag\tmag\n---\t---\t---\t---\t---\t---\t---\n';
+ const row='65212004581252736\t56.69\t24.05\t2.28\t';
+ const urls=[];
+ const data=await queryProvider(tool,async u=>{
+  urls.push(new URL(u));
+  return urls.length===1?new Response(null,{status:503}):new Response(header+row+'0.03\t14\t1.33\n'+row+'0.3\t14\t1\n'+row+'0.03\t14\t ');
+ });
+ assert.equal(urls[1].searchParams.get('-c'),'56.75 +24.12');
+ assert.equal(urls[1].searchParams.get('-c.rd'),'0.1');
+ assert.equal(data.fallback,true);
+ assert.equal(data.rows.length,1);
+ assert.equal(data.rows[0].source_id,'65212004581252736');
+ assert.equal(data.rows[0].bp_rp,1.33);
+ assert.match(data.note,/before cuts/);
+ assert.throws(()=>parseVizier(header+'bad',true));
+ for(const status of [400,401,403,429]){
+  let calls=0;
+  await assert.rejects(queryProvider(tool,async()=>{calls++;return new Response(null,{status})}));
+  assert.equal(calls,1);
+ }
+});
