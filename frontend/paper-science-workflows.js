@@ -708,7 +708,7 @@ export function buildExtractionFromResearchResult(result, paper, pages) {
     }
     const text = raw.replace(/\s*\[\d+\]/g, '').trim();
     if (!text || claimAssessments.length >= 300) continue;
-    const verbatim = !invalidReference && attached.some(a=>a.quote === text);
+    const verbatim = check.support_basis === "verbatim" && !invalidReference && attached.some(a=>a.quote === text);
     for (const claim of verbatim ? [text] : splitAtomicClaims(text).slice(0, 20)) {
       const matches =
         invalidReference && !attached.length

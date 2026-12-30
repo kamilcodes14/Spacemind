@@ -134,3 +134,86 @@ export function excerptReport(sources, ids) {
     ],
   };
 }
+
+// Background explanations are editorial notes with reading links. They are
+// separate from returned archive records and never counted as live evidence.
+export function readingGuide(question, sources, warnings) {
+  if (!sources.length) return null;
+  let background = '',
+    terms;
+  if (
+    gd.test(question) &&
+    /dark matter|perturb|subhalo|substructure|gap|spur/i.test(question)
+  ) {
+    background =
+      'The GD-1 gap and nearby spur can be modelled as the aftermath of a gravitational encounter. A compact dark matter subhalo is one possible perturber. The morphology alone does not uniquely identify it. Compare competing models against the stream track and velocities.\nBackground reading: https://arxiv.org/abs/1811.03631';
+    terms = /perturb|spur|gaps?|subhalo|substructure/i;
+  } else if (
+    stream.test(question) &&
+    gaia.test(question) &&
+    /form|origin|explain|tidal|disrupt/i.test(question)
+  ) {
+    background =
+      'Galactic tides strip stars from a cluster or dwarf galaxy. Small differences in orbital energy let stars drift ahead of or behind the parent, forming extended streams. Gaia positions and proper motions help trace coherent groups. Radial velocities are available for a smaller subset, so full six-dimensional motion cannot be assumed for every source.\nBackground reading: https://arxiv.org/abs/2405.19410 and https://arxiv.org/abs/2206.05902';
+    terms = /tidal|stripp|disrupt|debris|progenitor/i;
+  } else if (
+    transit.test(question) &&
+    rv.test(question) &&
+    /compar|versus|\bvs\b|difference|distinguish|methods/i.test(question)
+  ) {
+    background =
+      'Transits measure a dip in starlight. For a small planet crossing a uniform, undiluted star, the depth is approximately the squared planet-to-star radius ratio. The orbit must be aligned for a transit to occur.\nRadial velocities track the stellar Doppler shift. For a low-mass planet, the signal constrains the minimum mass (M sin i) given the stellar mass and orbital solution. Stellar activity can mimic a signal.\nTogether, transit geometry and velocities can constrain mass and radius, and hence mean density.\nBackground reading: https://arxiv.org/abs/1210.2471';
+    terms = /mass|radius|density|Doppler|inclination/i;
+  }
+  const words = question.toLowerCase().match(/[a-z]{5,}/g) || [];
+  const picks = sources
+    .flatMap((s) => {
+      const candidates = (s.snippet || '')
+        .split(/(?<=[.!?])\s+(?=[A-Z])/)
+        .filter(
+          (x) =>
+            x.length >= 40 &&
+            x.length < 410 &&
+            /[.!?]$/.test(x) &&
+            !/(?:https?:|\[\d+\])/.test(x),
+        );
+      const score = (x) =>
+        words.filter((w) => x.toLowerCase().includes(w)).length +
+        (terms?.test(x) ? 4 : 0);
+      const quote = candidates.sort((a, b) => score(b) - score(a))[0];
+      return quote && score(quote) > 0
+        ? [{ s, quote, score: score(quote) }]
+        : [];
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+  if (!picks.length && !background) return null;
+  const citations = picks.length
+    ? picks.map(({ s, quote }) => ({ ...s, supporting_quotes: [quote] }))
+    : sources.slice(0, 3);
+  const answer = [
+    background && 'Background overview · reference notes\n' + background,
+    picks.length
+      ? 'Retrieved excerpts\n' +
+        picks
+          .map(({ quote }, i) => '“' + quote + '” [' + (i + 1) + ']')
+          .join('\n\n')
+      : 'Related sources are listed below.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return {
+    answer,
+    citations,
+    claim_checks: [],
+    verification_complete: false,
+    confident: false,
+    scientifically_verified: false,
+    used_web: citations.some((s) => s.origin === 'web'),
+    follow_up_questions: [],
+    warnings: [
+      ...warnings,
+      'A checked synthesis was unavailable. Review the linked studies and their assumptions before drawing conclusions.',
+    ],
+  };
+}

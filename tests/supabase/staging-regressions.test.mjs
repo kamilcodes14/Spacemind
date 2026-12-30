@@ -99,3 +99,19 @@ test('VizieR unavailable uses same cone without HR cuts and retains Gaia identif
     assert.equal(calls, 1);
   }
 });
+import { readingGuide } from '../../supabase/functions/_shared/research-support.js';
+test('guide keeps archive excerpts distinct from background and never invents a live record', () => {
+  const question = 'Explain how Gaia stellar streams form';
+  assert.equal(readingGuide(question, [], []), null);
+  const snippet = 'Stellar streams trace tidal debris in the Milky Way halo.';
+  const report = readingGuide(
+    question,
+    [{ snippet, origin: 'ads_abstract' }],
+    [],
+  );
+  assert.equal(report.confident, false);
+  assert.equal(report.verification_complete, false);
+  assert.match(report.answer, /smaller subset/);
+  assert.equal(report.citations[0].supporting_quotes[0], snippet);
+  assert(report.answer.includes(snippet));
+});
