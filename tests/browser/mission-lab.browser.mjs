@@ -298,12 +298,27 @@ await scenario('Dashboard navigation preserves research entry points on desktop 
     }
     return req.continue();
   });
+  async function clickVisible(selector) {
+    await page.waitForSelector(selector,{visible:true});
+    try { await page.click(selector); } catch (e) {
+      const bounds=await page.$eval(selector, el => {
+        const r=el.getBoundingClientRect();
+        return {x:r.x,y:r.y,w:r.width,h:r.height,display:getComputedStyle(el).display};
+      });
+      throw Error(selector+' cannot be clicked at viewport '+page.viewport().width+': '+JSON.stringify(bounds)+'; '+e.message);
+    }
+  }
+  async function openMobileNav() {
+    await clickVisible('#openSidebar');
+    await page.waitForFunction(() => document.getElementById('sidebar').getBoundingClientRect().left >= -1 &&
+      document.getElementById('sidebar').classList.contains('open'));
+  }
   async function enter(width, local) {
     browserOnly = local;
     await page.setViewport({width,height:820});
     await page.goto(`http://127.0.0.1:${appPort}/index.html`);
     await page.waitForSelector('#workspace:not([hidden])');
-    if (width <= 700) await page.click('#openSidebar');
+    if (width <= 700) await openMobileNav();
   }
   async function closeDialog() {
     await page.evaluate(() => {
@@ -314,14 +329,15 @@ await scenario('Dashboard navigation preserves research entry points on desktop 
   }
   async function nav(id) {
     if (await page.$eval('#openSidebar', e=>getComputedStyle(e).display!=='none') &&
-      !(await page.$eval('#sidebar', e=>e.classList.contains('open')))) await page.click('#openSidebar');
-    await page.click('#'+id);
+      !(await page.$eval('#sidebar', e=>e.classList.contains('open')))) await openMobileNav();
+    await clickVisible('#'+id);
   }
   for(const width of [1366,390]) {
     await enter(width, false);
     assert.equal(await page.$$eval('.dashboard-tool:not([hidden])',e=>e.length),11);
     assert.equal(await page.$eval('#researchMode', e=>e.value),'auto');
     assert.equal(await page.$eval('#answerDepth', e=>e.value),'technical');
+    await page.waitForSelector('#toolSearch',{visible:true});
     await page.type('#toolSearch','weather');
     assert.equal(await page.$$eval('.dashboard-tool:not(.dashboard-filtered):not([hidden])',e=>e.length),1);
     await page.$eval('#toolSearch',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -348,7 +364,8 @@ await scenario('Dashboard navigation preserves research entry points on desktop 
     assert.equal(await page.evaluate(()=>document.activeElement.id),'searchChats');
     await nav('researchHomeBtn');
     assert.equal(await page.$eval('#empty',e=>e.hidden),false);
-    await page.click('#dashboardAttachBtn');
+    if(width<=700) await page.waitForFunction(()=>document.getElementById('sidebar').getBoundingClientRect().right<=1);
+    await clickVisible('#dashboardAttachBtn');
     await page.waitForSelector('dialog[open] input[aria-label="Upload a paper PDF"]');
     await closeDialog();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
