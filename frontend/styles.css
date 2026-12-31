@@ -134,3 +134,48 @@
 
 /* A closing mobile drawer must not intercept the opener during its transition. */
 @media(max-width:700px){.sidebar:not(.open){pointer-events:none}.sidebar.open{pointer-events:auto}}
+
+/* Keep the history search reachable independently of the tools list. */
+@media (min-width:701px) {
+  .dashboard-sidebar-scroll{display:flex;flex-direction:column;overflow:hidden;padding-top:12px}
+  .dashboard-sidebar-scroll .dashboard-section{margin-bottom:10px}
+  .dashboard-sidebar-scroll .dashboard-tool{min-height:35px;padding-block:7px}
+  .dashboard-tool-groups{flex:0 1 auto;overflow-y:auto;scrollbar-width:thin;min-height:0}
+  .dashboard-history{flex:1 0 min(118px,24dvh);min-height:0;display:flex;flex-direction:column;padding-top:10px}
+  .dashboard-history .chat-list{min-height:0;overflow-y:auto;scrollbar-width:thin}
+  .dashboard-history .search-box{margin-top:3px}
+}
+@media (min-width:701px) and (max-height:530px){
+  .dashboard-sidebar-scroll{display:block;overflow-y:auto}
+}
+.dashboard-label,.dashboard-history .nav-label,.sidebar-brand small,.dashboard-eyebrow{font-size:11px;color:#b2b8cb}
+.composer-note,.dashboard-workspace-label,.profile small,.top-left #chatTitle,.empty-state p{color:#b8becf;font-size:max(.88rem,13px)}
+.search-box input::placeholder{color:#a6adbf;opacity:1}
+@media (max-width:700px) and (min-height:661px){
+  .main:has(#empty:not([hidden])){grid-template-rows:60px minmax(10px,.55fr) auto auto minmax(10px,1.45fr)}
+  .main:has(#empty:not([hidden])) .empty-state{padding-bottom:12px}
+  .main:has(#empty:not([hidden])) .chat-scroll{padding-bottom:8px}
+}
+
+#workspace[aria-busy="true"] .send{opacity:.55}
+#workspace[aria-busy="true"] .composer-note{color:#c0c6db}
+.dashboard-history .history-empty{margin:0;padding:0 3px;line-height:1.35;color:#aeb5c7;font-size:13px}
+@media(min-width:701px) and (min-height:531px){
+ .dashboard-history{flex-basis:130px}
+ .dashboard-history .chat-list{margin-top:6px}
+ .dashboard-tool-groups{scroll-padding:5px}
+}
+@media(min-width:701px) and (max-height:919px){
+ .sidebar-brand{margin-bottom:15px}
+ .dashboard-sidebar-scroll .dashboard-section{margin-bottom:7px}
+ .dashboard-sidebar-scroll .dashboard-tool{margin:1px 0}
+}
+@media(min-width:701px) and (max-height:839px){
+ .sidebar{padding-block:12px 8px}
+ .sidebar-brand{margin-bottom:10px}
+ .dashboard-sidebar-scroll{padding-block:8px 2px}
+ .dashboard-sidebar-scroll .dashboard-tool{min-height:29px;padding-block:4px}
+ .dashboard-label{margin-bottom:3px}
+ .dashboard-sidebar-scroll .dashboard-section{margin-bottom:5px}
+ .dashboard-history{padding-top:6px;flex-basis:119px}
+}

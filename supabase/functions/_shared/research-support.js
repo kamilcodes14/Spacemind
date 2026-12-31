@@ -165,40 +165,97 @@ export function readingGuide(question, sources, warnings) {
       'Transits measure a dip in starlight. For a small planet crossing a uniform, undiluted star, the depth is approximately the squared planet-to-star radius ratio. The orbit must be aligned for a transit to occur.\nRadial velocities track the stellar Doppler shift. For a low-mass planet, the signal constrains the minimum mass (M sin i) given the stellar mass and orbital solution. Stellar activity can mimic a signal.\nTogether, transit geometry and velocities can constrain mass and radius, and hence mean density.\nBackground reading: https://arxiv.org/abs/1210.2471';
     terms = /mass|radius|density|Doppler|inclination/i;
   }
-  const words = question.toLowerCase().match(/[a-z]{5,}/g) || [];
-  const picks = sources
-    .flatMap((s) => {
-      const candidates = (s.snippet || '')
+  const words = [
+    ...new Set(question.toLowerCase().match(/[a-z]{4,}/g) || []),
+  ].filter(
+    (w) =>
+      ![
+        'what',
+        'research',
+        'about',
+        'explain',
+        'recent',
+        'using',
+        'compare',
+        'with',
+        'from',
+        'which',
+        'evidence',
+        'studies',
+        'paper',
+        'these',
+        'those',
+        'does',
+        'that',
+        'have',
+      ].includes(w),
+  );
+  const concepts = conceptTests(question);
+  const candidates = sources
+    .flatMap((s) =>
+      (s.snippet || '')
         .split(/(?<=[.!?])\s+(?=[A-Z])/)
         .filter(
           (x) =>
             x.length >= 40 &&
             x.length < 410 &&
             /[.!?]$/.test(x) &&
-            !/(?:https?:|\[\d+\])/.test(x),
-        );
-      const score = (x) =>
-        words.filter((w) => x.toLowerCase().includes(w)).length +
-        (terms?.test(x) ? 4 : 0);
-      const quote = candidates.sort((a, b) => score(b) - score(a))[0];
-      return quote && score(quote) > 0
-        ? [{ s, quote, score: score(quote) }]
-        : [];
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
-  if (!picks.length && !background) return null;
-  const citations = picks.length
-    ? picks.map(({ s, quote }) => ({ ...s, supporting_quotes: [quote] }))
-    : sources.slice(0, 3);
+            !/(?:https?:|\[\d+\]|\$|\\[a-z]|<\/?mml:|^This (?:assumption|value|result)|that degeneracy)/i.test(
+              x,
+            ),
+        )
+        .map((quote) => {
+          const hits = concepts.filter(([, re]) => re.test(quote));
+          const score =
+            words.filter((w) => quote.toLowerCase().includes(w)).length +
+            (terms?.test(quote) ? 4 : 0) +
+            hits.length * 5 +
+            (hits.length &&
+            /detect|observ|found|show|suggest|evidence|constrain|identify|measure|explain|uncertain|remains?/i.test(
+              quote,
+            )
+              ? 3
+              : 0);
+          return { s, quote, hits, score };
+        }),
+    )
+    .filter(
+      (x) => x.score >= (terms ? 4 : Math.min(2, Math.max(1, words.length))),
+    )
+    .sort((a, b) => b.score - a.score);
+  const picks = [];
+  function pick(label) {
+    const available = candidates.filter(
+      (x) =>
+        (!label || x.hits.some(([k]) => k === label)) &&
+        !picks.some((y) => y.quote === x.quote),
+    );
+    const item =
+      available.find((x) => !picks.some((y) => y.s === x.s)) || available[0];
+    if (item) picks.push({ ...item, label: label || 'Relevant passage' });
+  }
+  for (const [label] of concepts) pick(label);
+  for (let i = picks.length; i < 3; i++) pick();
+  if (!picks.length) return null;
+  const selected = [...new Set(picks.map((x) => x.s))];
+  const citations = selected.map((s) => ({
+    ...s,
+    supporting_quotes: picks.filter((x) => x.s === s).map((x) => x.quote),
+  }));
   const answer = [
+    'Evidence from the retrieved papers',
+    ...picks.map(
+      ({ quote, s, label }) =>
+        label +
+        ' [' +
+        (selected.indexOf(s) + 1) +
+        ']' +
+        (s.year ? ' · ' + s.year : '') +
+        '\n“' +
+        quote +
+        '”',
+    ),
     background && 'Background overview · reference notes\n' + background,
-    picks.length
-      ? 'Retrieved excerpts\n' +
-        picks
-          .map(({ quote }, i) => '“' + quote + '” [' + (i + 1) + ']')
-          .join('\n\n')
-      : 'Related sources are listed below.',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -215,5 +272,159 @@ export function readingGuide(question, sources, warnings) {
       ...warnings,
       'A checked synthesis was unavailable. Review the linked studies and their assumptions before drawing conclusions.',
     ],
+  };
+}
+
+// Keep independently supported statements from a mixed draft. Never present a
+// partial result as a fully checked answer or detach a claim from its quotes.
+export function checkedFindings(claims, sources, warnings) {
+  const kept = claims.filter(
+    (c) =>
+      c.status === 'supported' &&
+      c.text?.trim() &&
+      !/^(?:therefore|thus|this|these|it|they|also|hence|however)\b/i.test(
+        c.text.trim(),
+      ) &&
+      c.citations?.length &&
+      c.citations.every(
+        (n) =>
+          Number.isInteger(n) &&
+          n > 0 &&
+          c.evidence?.some(
+            (e) =>
+              e.citation === n &&
+              e.quote?.trim() &&
+              sources[n - 1]?.snippet?.includes(e.quote),
+          ),
+      ),
+  );
+  if (!kept.length) return null;
+  const citations = sources.map((s, i) => ({
+    ...s,
+    supporting_quotes: [
+      ...new Set(
+        kept.flatMap((c) =>
+          c.evidence.filter((e) => e.citation === i + 1).map((e) => e.quote),
+        ),
+      ),
+    ],
+    claim_checks: kept.filter((c) => c.citations.includes(i + 1)),
+  }));
+  const answer = kept
+    .map(
+      (c) =>
+        c.text.replace(/\[\d+\]/g, '').trim() +
+        ' ' +
+        c.citations.map((n) => '[' + n + ']').join(' '),
+    )
+    .join('\n\n');
+  return {
+    answer: 'Findings with supporting passages\n\n' + answer,
+    citations,
+    claim_checks: kept,
+    confident: false,
+    verification_complete: false,
+    scientifically_verified: false,
+    used_web: kept.some((c) =>
+      c.citations.some((n) => sources[n - 1].origin === 'web'),
+    ),
+    follow_up_questions: [],
+    warnings: [
+      ...warnings,
+      'Partial answer. Statements that failed evidence checks were omitted.',
+    ],
+  };
+}
+
+function conceptTests(question) {
+  // Match concepts to complete sentences, never infer a result from a title.
+  return gd.test(question)
+    ? [
+        [
+          'Stream structure',
+          /\b(spurs?|gaps?|underdensit\w*|density variations?)\b/i,
+        ],
+        [
+          'Possible perturbers',
+          /\b(subhalos?|perturbers?|encounters?|baryonic|subhaloes)\b/i,
+        ],
+        ['Stream kinematics', /velocity dispersion|dynamical heating/i],
+      ]
+    : gaia.test(question) && stream.test(question)
+      ? [
+          [
+            'Origin of the debris',
+            /stripp|disrupt|tidal debris|tidal tails|dissolv/i,
+          ],
+          ['Astrometry', /proper motions?|astrometr|parallax/i],
+          [
+            'Evolution of the stream',
+            /phase.mix|remain.*coherent|orbital energ/i,
+          ],
+        ]
+      : transit.test(question) && rv.test(question)
+        ? [
+            [
+              'Transit measurements',
+              /(?=.*\btransit\w*)(?=.*\b(radius|radii|depth|dimming|light curve|photometr\w*)\b)/i,
+            ],
+            [
+              'Velocity measurements',
+              /\b(radial.velocity|radial.velocities|RVs?|doppler)\b/i,
+            ],
+            [
+              'Joint constraints',
+              /(?=.*\btransit\w*)(?=.*\b(radial.velocit\w+|RVs?|doppler)\b)(?=.*\b(combin\w+|joint\w*|together|simultaneous\w*)\b)/i,
+            ],
+          ]
+        : [];
+}
+
+// Rank already topic-filtered sources without another model round trip.
+// Keep contiguous text (including nearby limitations) and retain source IDs.
+export function focusedEvidence(question, sources) {
+  const tests = conceptTests(question);
+  const words = [...new Set(question.toLowerCase().match(/[a-z]{5,}/g) || [])];
+  const rank = (text) =>
+    tests.filter(([, test]) => test.test(text)).length * 5 +
+    words.filter((w) => text.toLowerCase().includes(w)).length;
+  const docs = sources
+    .map((s) => {
+      const text = s.snippet || '';
+      const parts = [
+        ...text.matchAll(
+          /(?:^|(?<=[.!?])\s+)[A-Z][\s\S]*?[.!?](?=\s+[A-Z]|$)/g,
+        ),
+      ];
+      const best = parts
+        .filter((m) => m[0].length <= 800)
+        .sort((a, b) => rank(b[0]) - rank(a[0]))[0];
+      let snippet = text;
+      if (text.length > 1100 && best) {
+        let first = best.index,
+          last = first + best[0].length;
+        for (const m of parts.slice().reverse())
+          if (m.index < first && last - m.index <= 650) first = m.index;
+        for (const m of parts)
+          if (m.index >= last && m.index + m[0].length - first <= 1100)
+            last = m.index + m[0].length;
+        snippet = text.slice(first, last).trim();
+      }
+      const title = s.title || s.source_file || '';
+      return {
+        source: {
+          ...s,
+          snippet,
+          excerpt_truncated:
+            s.excerpt_truncated || text.length > snippet.length,
+        },
+        score: rank(snippet) + rank(title) + (s.origin === 'web' ? 0 : 2),
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+  return {
+    sources: docs.slice(0, 5).map((x) => x.source),
+    method: 'topic_and_passage',
+    degraded: false,
   };
 }

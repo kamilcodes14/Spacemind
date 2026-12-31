@@ -311,7 +311,7 @@ async function search(input, env, fetcher, admin, trustedQuery) {
       const records = await scholarPapers(q, env, fetcher, admin, 20);
       return {
         papers: unpack('scholar', JSON.stringify({ data: records })),
-        ordering: 'citationCount',
+        ordering: 'relevance',
       };
     } catch (e) {
       const reason =
@@ -392,7 +392,7 @@ async function search(input, env, fetcher, admin, trustedQuery) {
 export async function live(input, env, fetcher, admin) {
   const query = validate(input),
     kind = input.kind;
-  const key = (kind==='ads'?'discover:v8:':'discover:v7:') + JSON.stringify([kind, query]);
+  const key = (kind==='scholar'?'discover:v9:':kind==='ads'?'discover:v8:':'discover:v7:') + JSON.stringify([kind, query]);
   if (!admin) return search(input, env, fetcher);
   if (!pending.has(key))
     pending.set(

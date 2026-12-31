@@ -168,17 +168,13 @@ test('coalesces concurrent requests, caches live data only and isolates fallback
       async (url) => {
         n++;
         const paperId = 'a'.repeat(40);
-        if (url.includes('/search/bulk?'))
-          return Response.json({ data: [{ paperId }] });
-        assert.match(url, /paper\/batch/);
-        return Response.json([
-          { ...(await records.scholar().json()).data[0], paperId },
-        ]);
+        assert.equal(new URL(url).pathname,'/graph/v1/paper/search');
+        return Response.json({data:[{ ...(await records.scholar().json()).data[0], paperId }]});
       },
       admin,
     );
   await Promise.all([find(), find()]);
-  assert.equal(n, 2); // one ID lookup and one metadata batch for both callers
+  assert.equal(n, 1); // one request including metadata for both callers
   assert.equal((await find()).cached, true);
   const gap=await searchLiterature({query},env,admin,async url=>{
     if(url.includes('semanticscholar'))n++;
@@ -187,7 +183,7 @@ test('coalesces concurrent requests, caches live data only and isolates fallback
   const shared=gap.sources.find(s=>s.id==='scholar');
   assert.equal(shared.cached,true);
   assert.equal(shared.papers[0].excerpt,'Evidence');
-  assert.equal(n, 2);
+  assert.equal(n, 1);
   const ads = await discoverWithFallback(
     { kind: 'ads', query },
     {},
