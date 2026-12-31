@@ -365,7 +365,7 @@ async function viewPaper(id) {
     d.body.textContent = e.message;
   }
 }
-async function open() {
+async function open(initialTab = 'papers', purpose = '') {
   if (!window.SpaceMindBackend)
     throw Error('The paper workspace requires the hosted account service.');
   const d = dialog('Your research library'),
@@ -425,6 +425,7 @@ async function open() {
         ]);
         if (version !== viewVersion) return;
         content.replaceChildren();
+        if (purpose === 'evidence') content.append(el('p', 'Select one or more papers below, then choose Evidence-checked intelligence. Upload a PDF if your library is empty.', 'notice'));
         const upload = el('input');
         upload.type = 'file';
         upload.accept = '.pdf,application/pdf';
@@ -831,12 +832,14 @@ async function open() {
     ['projects', 'Projects'],
   ])
     nav.append(button(label, () => show(key)));
-  await show('papers');
+  await show(['papers', 'discover', 'digest', 'projects'].includes(initialTab) ? initialTab : 'papers');
 }
 window.SpaceMindPapers = {
   attachRun,
   saveExecution: chooseProjectForExecution,
   open,
+  openGap: () => runGapFinderOnSelection([...state.selected]),
+  openEvidence: () => state.selected.length ? runIntelligenceOnSelection([...state.selected]) : open('papers', 'evidence'),
   saveSource,
   graph,
   selection: () => ({ paper_ids: [...state.selected], paper_task: state.task }),

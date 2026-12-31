@@ -278,6 +278,96 @@ async function download(page, label, name) {
   return fs.readFileSync(path.join(downloads, name));
 }
 
+await scenario('Dashboard navigation preserves research entry points on desktop and mobile', async () => {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.setRequestInterception(true);
+  // Mock only the existing backend entry point, never the actual frontend handlers.
+  // This verifies navigation, not live-provider coverage or model output.
+  let browserOnly = false;
+  page.on('request', req => {
+    if (req.url().endsWith('/assets/backend.js')) {
+      return req.respond({ status: 200, contentType: 'text/javascript', body:
+        `window.SpaceMindBackend = { provider: 'supabase', request: async path => {
+          if(path === '/auth/me') return {id:'fixture',name:'Researcher',localOnly:${browserOnly},settings:{mode:'auto',depth:'technical',font_size:'medium'}};
+          if(path === '/capabilities') return {web_search: true};
+          if(['/chats','/papers','/collections','/projects','/learning-paths'].includes(path)) return [];
+          throw Error('Unexpected fixture request: '+path);
+        }};` });
+    }
+    return req.continue();
+  });
+  async function enter(width, local) {
+    browserOnly = local;
+    await page.setViewport({width,height:820});
+    await page.goto(`http://127.0.0.1:${appPort}/index.html`);
+    await page.waitForSelector('#workspace:not([hidden])');
+    if (width <= 700) await page.click('#openSidebar');
+  }
+  async function closeDialog() {
+    await page.evaluate(() => {
+      const dialog = document.querySelector('dialog[open]');
+      if (dialog) dialog.close();
+    });
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  }
+  async function nav(id) {
+    if (await page.$eval('#openSidebar', e=>getComputedStyle(e).display!=='none') &&
+      !(await page.$eval('#sidebar', e=>e.classList.contains('open')))) await page.click('#openSidebar');
+    await page.click('#'+id);
+  }
+  for(const width of [1366,390]) {
+    await enter(width, false);
+    assert.equal(await page.$$eval('.dashboard-tool:not([hidden])',e=>e.length),11);
+    assert.equal(await page.$eval('#researchMode', e=>e.value),'auto');
+    assert.equal(await page.$eval('#answerDepth', e=>e.value),'technical');
+    await page.type('#toolSearch','weather');
+    assert.equal(await page.$$eval('.dashboard-tool:not(.dashboard-filtered):not([hidden])',e=>e.length),1);
+    await page.$eval('#toolSearch',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});
+    await nav('dashboardGapBtn');
+    await page.waitForSelector('dialog[open] .gap-finder');
+    assert.match(await text(page,'dialog[open] h2'),/Research gap finder/i);
+    await closeDialog();
+    await nav('dashboardEvidenceBtn');
+    await page.waitForFunction(()=>document.querySelector('dialog[open] .research-body')?.textContent.includes('Select one or more papers'));
+    await closeDialog();
+    await nav('dashboardProjectsBtn');
+    await page.waitForSelector('dialog[open] input[aria-label="New project name"]');
+    await closeDialog();
+    for(const [id,kind] of [['dashboardDataBtn','gaia'],['nasaDataBtn','asteroids'],['spaceWeatherBtn','space-weather']]) {
+      await nav(id);
+      await page.waitForSelector('dialog[open] select[aria-label="Research tool"]');
+      assert.equal(await page.$eval('dialog[open] select[aria-label="Research tool"]',e=>e.value),kind);
+      await closeDialog();
+    }
+    await nav('pathsBtn');
+    await page.waitForFunction(()=>document.querySelector('#resourceDialog[open] #resourceBody')?.textContent.includes('No learning paths'));
+    await closeDialog();
+    await nav('dashboardHistoryBtn');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'searchChats');
+    await nav('researchHomeBtn');
+    assert.equal(await page.$eval('#empty',e=>e.hidden),false);
+    await page.click('#dashboardAttachBtn');
+    await page.waitForSelector('dialog[open] input[aria-label="Upload a paper PDF"]');
+    await closeDialog();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
+  await enter(390,true);
+  assert.equal(await page.$eval('#chatForm',e=>e.hidden),true);
+  assert.equal(await page.$eval('#dashboardGapBtn',e=>e.hidden),true);
+  assert.equal(await page.$eval('#libraryBtn',e=>e.hidden),true);
+  assert.equal(await page.$eval('#dashboardTopLibrary',e=>e.hidden),true);
+  assert.equal(await page.$eval('#scienceBtn',e=>e.hidden),false);
+  assert.equal(await page.$eval('#pathsBtn',e=>e.hidden),false);
+  await nav('scienceBtn');
+  await page.waitForSelector('dialog[open] select[aria-label="Research tool"]');
+  assert.equal(await page.$$eval('dialog[open] select[aria-label="Research tool"] option',e=>e.some(o=>o.value==='gaia')),false);
+  await closeDialog();
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
+
 await scenario(
   'AI chat executes and displays a deterministic orbital calculation',
   async () => {
