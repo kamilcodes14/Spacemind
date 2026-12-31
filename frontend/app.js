@@ -130,13 +130,11 @@ async function enterWorkspace(user) {
     $('composerNote').textContent = 'Browser-only mode. Refresh to retry the guest connection.';
     return;
   }
-  try {
-    await refreshChats();
-    const c = await api('/capabilities');
-    state.web = c.web_search;
-  } catch (error) {
-    toast(error.message);
-  }
+  const [history, capabilities] = await Promise.allSettled([refreshChats(), api('/capabilities')]);
+  if (state.user !== user) return;
+  if (capabilities.status === 'fulfilled') state.web = capabilities.value.web_search;
+  else toast(capabilities.reason.message);
+  if (history.status === 'rejected') toast(history.reason.message);
   updateCapabilityNote();
 }
 function updateCapabilityNote() {
@@ -1000,7 +998,7 @@ document.addEventListener('keydown', (e) => {
 
 (async () => {
   try {
-    await enterWorkspace(await api('/auth/me'));
+    await enterWorkspace(await (window.SpaceMindBackend?.initialProfile ?? api('/auth/me')));
   } catch {
     showAuth('SpaceMind could not open the guest workspace. Check your connection and retry.');
   }

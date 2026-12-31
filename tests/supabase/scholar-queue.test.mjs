@@ -90,24 +90,19 @@ test('rejects unsafe hosts, aborted jobs and DB failures before contacting provi
   await assert.rejects(f(base));
   assert.equal(calls, 0);
 });
-test('bulk results keep order and fetch only the requested record count', async () => {
+test('relevance results include metadata in one bounded request and preserve order', async () => {
   const ids = ['a', 'b', 'c'].map((c) => c.repeat(40));
   const rows = await scholarPapers(
     'Gaia & streams',
     env,
     async (url, o) => {
       assert.equal(o.headers['x-api-key'], 'example');
-      if (o.method === 'POST') {
-        assert.deepEqual(JSON.parse(o.body).ids, ids.slice(0, 2));
-        return Response.json(
-          ids
-            .slice(0, 2)
-            .reverse()
-            .map((paperId) => ({ paperId, authors: [], title: 'Record' })),
-        );
-      }
-      assert.equal(new URL(url).searchParams.get('query'), 'Gaia & streams');
-      return Response.json({ data: ids.map((paperId) => ({ paperId })) });
+      const u=new URL(url);
+      assert.equal(u.pathname,'/graph/v1/paper/search');
+      assert.equal(u.searchParams.get('limit'),'2');
+      assert.match(u.searchParams.get('fields'),/abstract/);
+      assert.equal(u.searchParams.get('query'), 'Gaia & streams');
+      return Response.json({data:ids.map(paperId=>({paperId,authors:[],title:'Record'}))});
     },
     client(),
     2,

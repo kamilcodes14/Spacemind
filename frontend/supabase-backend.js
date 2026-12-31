@@ -87,7 +87,12 @@ function checked({ data, error }) {
   }
   return data;
 }
-async function user() {
+let checkingUser;
+function user() {
+  checkingUser ??= verifyGuest().finally(() => { checkingUser = undefined; });
+  return checkingUser;
+}
+async function verifyGuest() {
   const data = checked(await client.auth.getUser());
   if (data?.user?.is_anonymous !== true)
     fail('Guest session expired. Refresh to reconnect.', 401);
@@ -567,4 +572,8 @@ client.auth.onAuthStateChange((event) => {
       0,
     );
 });
-window.SpaceMindBackend = { request, provider: 'supabase' };
+// Begin guest validation while the deferred science and PDF bundles load.
+// Only the initial application boot consumes this promise. Later reads revalidate.
+const initialProfile = request('/auth/me');
+initialProfile.catch(() => {});
+window.SpaceMindBackend = { request, provider: 'supabase', initialProfile };

@@ -3,7 +3,7 @@ import {HttpError} from '../_shared/http.js';
 const endpoints={horizons:'https://ssd.jpl.nasa.gov/api/horizons.api',mast:'https://mast.stsci.edu/api/v0/invoke',pds:'https://pds.nasa.gov/api/search/1/products',weather:'https://services.swpc.noaa.gov',launches:'https://ll.thespacedevs.com/2.3.0/launches/upcoming/'};
 // Bounded responses, request timeouts, and fixed upstream hosts. Never proxy user URLs.
 async function get(url,fetcher,options={},parseTable=null){
- const response=await fetcher(url,{...options,signal:AbortSignal.timeout(parseTable?8000:25000),headers:{Accept:'application/json',...options.headers}});
+ const response=await fetcher(url,{...options,signal:AbortSignal.timeout(parseTable?5000:25000),headers:{Accept:'application/json',...options.headers}});
  if(!response.ok||!response.body){
   const error=new HttpError(response.status===429?429:503,'This data source is temporarily unavailable. Please try again later.');
   error.upstreamStatus=response.status;
@@ -102,6 +102,22 @@ export function catalogueQuery(input){
   const [endpoint,query,provider]=configs[kind];const u=endpoint+'?'+new URLSearchParams(kind==='exoplanets'?{query,format:'json'}:{REQUEST:'doQuery',LANG:'ADQL',FORMAT:'json',QUERY:query});
   return {u,provider};
 }
+function unavailable(error){
+ return [0,301,302,303,307,308,404,500,502,503,504].includes(error.upstreamStatus)||
+  ['TimeoutError','AbortError','TypeError'].includes(error.name);
+}
+async function vizierSample(url,fetcher,hr=false){
+ const mirror=new URL(url);
+ mirror.hostname='vizier.cds.unistra.fr';
+ for(const source of [url,mirror.href]){
+  try{
+   const data=await get(source,fetcher,{redirect:'manual',headers:{Accept:'text/tab-separated-values, text/plain'}},text=>parseVizier(text,hr));
+   return {data,source,site:source===url?'CfA mirror':'Strasbourg'};
+  }catch(error){
+   if(!unavailable(error)||source===mirror.href)throw error;
+  }
+ }
+}
 export async function queryProvider(input,fetcher=fetch,env={}){
  let tool;try{tool=validateTool(input);}catch(e){throw new HttpError(422,e.message);}const {kind,params:p}=tool;
  const retrieved_at=new Date().toISOString();
@@ -110,10 +126,15 @@ export async function queryProvider(input,fetcher=fetch,env={}){
   let data;
   try{
    try{
-    data=kind==='vizier'?await get(u,fetcher,{redirect:'manual',headers:{Accept:'text/tab-separated-values, text/plain'}},parseVizier):await get(u,fetcher);
+    if(kind==='vizier'){
+     const sample=await vizierSample(u,fetcher);
+     data=sample.data;
+     u=sample.source;
+     provider='CDS VizieR · Gaia DR3 · '+sample.site;
+    }else data=await get(u,fetcher);
    }catch(error){
     // Never switch sources on throttling, auth or invalid query syntax.
-    if(kind==='vizier'&&([0,301,302,307,308,404,500,502,503,504].includes(error.upstreamStatus)||['TimeoutError','AbortError','TypeError'].includes(error.name))){
+    if(kind==='vizier'&&unavailable(error)){
      const tap=new URL(catalogueQuery({kind:'gaia',params:p}).u);
      tap.searchParams.set('QUERY',`SELECT TOP 100 source_id,ra,dec,parallax,phot_g_mean_mag FROM gaiadr3.gaia_source WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',${p.ra},${p.dec},${p.radius}))`);
      provider='ESA Gaia DR3 · VizieR fallback';
@@ -132,8 +153,9 @@ export async function queryProvider(input,fetcher=fetch,env={}){
      mirror.searchParams.set('-out.max','200');
      mirror.searchParams.set('Plx','>0');
      u=mirror.href;
-     provider='Gaia DR3 · VizieR CfA fallback';
-     const sample=await get(u,fetcher,{redirect:'manual',headers:{Accept:'text/tab-separated-values, text/plain'}},text=>parseVizier(text,true));
+     const {data:sample,source,site}=await vizierSample(u,fetcher,true);
+     u=source;
+     provider='Gaia DR3 · VizieR '+site+' fallback';
      const rows=sample.filter(r=>r.Plx>0&&r.e_Plx>0&&r.Plx/r.e_Plx>10&&r['BP-RP']!==null)
       .map(r=>({source_id:r.Source,ra:r.RA_ICRS,dec:r.DE_ICRS,parallax:r.Plx,
        parallax_over_error:r.Plx/r.e_Plx,phot_g_mean_mag:r.Gmag,bp_rp:r['BP-RP']}));

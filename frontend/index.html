@@ -4,10 +4,10 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080b12"><meta name="description" content="Your private workspace for space research.">
 <title>SpaceMind — Research beyond the horizon</title>
+<script src="/assets/backend.js" fetchpriority="high" defer></script>
 <link rel="icon" href="/assets/logo.png"><link rel="stylesheet" href="/assets/styles.css">
 <link rel="stylesheet" href="/assets/science.css"><script src="/assets/science.js" defer></script>
 <script src="/assets/citation-export.js" defer></script><script src="/assets/evidence-view.js" defer></script><script src="/assets/papers.js" defer></script>
-<script src="/assets/backend.js" defer></script>
 <script src="/assets/app.js" defer></script>
 </head>
 <body>
@@ -33,6 +33,7 @@
     <button id="newChat" class="new-chat" type="button"><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-plus"/></svg> New research</button>
     <label class="search-box tool-search"><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-icon-search"/></svg><input id="toolSearch" placeholder="Find a tool" aria-label="Find a tool"></label>
     <div class="dashboard-sidebar-scroll" id="dashboardSidebarScroll">
+      <div class="dashboard-tool-groups">
       <section class="dashboard-section"><p class="dashboard-label">Research</p>
 <button id="researchHomeBtn" class="nav-button dashboard-tool" type="button" data-remote-tool><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-chat"/></svg><span>AI Research</span></button><button id="libraryBtn" class="nav-button dashboard-tool" type="button" data-remote-tool><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-book"/></svg><span>Research Library</span></button><button id="dashboardGapBtn" class="nav-button dashboard-tool" type="button" data-remote-tool><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-gap"/></svg><span>Research Gap Finder</span></button><button id="dashboardEvidenceBtn" class="nav-button dashboard-tool" type="button" data-remote-tool><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-shield"/></svg><span>Evidence Intelligence</span></button><button id="dashboardProjectsBtn" class="nav-button dashboard-tool" type="button" data-remote-tool><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-folder"/></svg><span>Research Projects</span></button>
       </section><section class="dashboard-section"><p class="dashboard-label">Scientific tools</p>
@@ -40,6 +41,7 @@
       </section><section class="dashboard-section"><p class="dashboard-label">Learning &amp; history</p>
 <button id="pathsBtn" class="nav-button dashboard-tool" type="button"><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-learn"/></svg><span>Learning Paths</span></button><button id="dashboardHistoryBtn" class="nav-button dashboard-tool" type="button" data-remote-tool><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-clock"/></svg><span>Research History</span></button>
       </section>
+      </div>
       <section id="dashboardHistory" class="dashboard-history" data-remote-tool>
       <div class="nav-label">YOUR RESEARCH</div>
       <label class="search-box"><svg class="dashboard-icon" aria-hidden="true"><use href="#sm-ui-icon-search"/></svg><input id="searchChats" placeholder="Search chats" aria-label="Search chats"></label>

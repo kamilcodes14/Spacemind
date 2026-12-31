@@ -115,9 +115,58 @@ test('guide keeps archive excerpts distinct from background and never invents a 
   assert.equal(report.citations[0].supporting_quotes[0], snippet);
   assert(report.answer.includes(snippet));
 });
-import {missingNumbersInEvidence} from '../../supabase/functions/_shared/evidence-quality.js';
-test('terminal punctuation preserves catalogue numbers and decimal precision',()=>{
- assert.deepEqual(missingNumbersInEvidence('NGC 7089 (M2)','The cluster NGC 7089.'),[]);
- assert.deepEqual(missingNumbersInEvidence('Measured 4000.','Measured 400.'),[4000]);
- assert.deepEqual(missingNumbersInEvidence('Measured 3.','Measured 3.14.'),[3]);
+import { missingNumbersInEvidence } from '../../supabase/functions/_shared/evidence-quality.js';
+test('terminal punctuation preserves catalogue numbers and decimal precision', () => {
+  assert.deepEqual(
+    missingNumbersInEvidence('NGC 7089 (M2)', 'The cluster NGC 7089.'),
+    [],
+  );
+  assert.deepEqual(
+    missingNumbersInEvidence('Measured 4000.', 'Measured 400.'),
+    [4000],
+  );
+  assert.deepEqual(
+    missingNumbersInEvidence('Measured 3.', 'Measured 3.14.'),
+    [3],
+  );
+});
+import { checkedFindings } from '../../supabase/functions/_shared/research-support.js';
+test('mixed drafts retain only independently grounded findings and their citations', () => {
+  const quote = 'The faint leading tail remains uncertain.';
+  const sources = [{ snippet: quote }];
+  const good = {
+    status: 'supported',
+    text: quote,
+    citations: [1],
+    evidence: [{ citation: 1, quote }],
+  };
+  const r = checkedFindings(
+    [good, { ...good, status: 'partial', text: 'Proof of dark matter.' }],
+    sources,
+    [],
+  );
+  assert.equal(r.confident, false);
+  assert.equal(r.claim_checks.length, 1);
+  assert(!r.answer.includes('Proof'));
+  assert.equal(
+    checkedFindings([good], [{ snippet: 'A different paper.' }], []),
+    null,
+  );
+});
+test('VizieR checks the official mirror before switching catalogues', async () => {
+  const urls = [];
+  const r = await queryProvider(
+    { kind: 'vizier', params: { ra: 56.75, dec: -24.12, radius: 0.1 } },
+    async (u) => {
+      urls.push(new URL(u));
+      if (urls.length === 1) return new Response('', { status: 503 });
+      return new Response(
+        '#Name: I/355/gaiadr3\nSource\tRA_ICRS\tDE_ICRS\tPlx\tGmag\n \tdeg\tdeg\tmas\tmag\n---\t---\t---\t---\t---\n',
+      );
+    },
+  );
+  assert.equal(urls[0].search, urls[1].search);
+  assert.equal(urls[1].hostname, 'vizier.cds.unistra.fr');
+  assert.equal(r.rows.length, 0);
+  assert.match(r.provider, /Strasbourg/);
 });

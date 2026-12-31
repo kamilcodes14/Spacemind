@@ -79,32 +79,18 @@ export function scholarFetch(admin, fetcher = fetch) {
   };
 }
 const fields = 'paperId,title,abstract,url,year,authors,externalIds';
-// Keep broad queries bounded. Only paper IDs are requested on the first page.
-// A single metadata batch preserves the citation ordering and avoids N+1 calls.
+// Relevance search returns all requested metadata in one bounded request.
+// This avoids a second per-query lease and a separate metadata quota failure.
 export async function scholarPapers(query, env, fetcher, admin, limit) {
+  if(!Number.isInteger(limit)||limit<1||limit>20)throw invalid();
   const key = env.SEMANTIC_SCHOLAR_API_KEY?.trim();
   const headers = key ? { 'x-api-key': key } : {};
-  const queued = scholarFetch(admin, fetcher);
-  const read = (url, opts) => scholarJSON(queued, url, opts);
-  const params = new URLSearchParams({
-    query,
-    fields: 'paperId',
-    sort: 'citationCount:desc',
-  });
-  const data = await read(root + '/search/bulk?' + params, { headers });
-  if (data.total === 0 && !data.data?.length) return [];
-  if (!Array.isArray(data.data) || (!data.data.length && data.total !== 0))
-    throw invalid();
-  const ids = [...new Set(data.data.map((p) => p?.paperId))].slice(0, limit);
-  if (ids.some((id) => !/^[a-f0-9]{40}$/i.test(id))) throw invalid();
-  const papers = await read(root + '/batch?fields=' + fields, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
-  });
-  if (!Array.isArray(papers)) throw invalid();
-  const index = new Map(papers.filter(Boolean).map((p) => [p.paperId, p]));
-  const rows = ids.map((id) => index.get(id)).filter(Boolean);
+  const params = new URLSearchParams({query,fields,limit:String(limit)});
+  const data = await scholarJSON(scholarFetch(admin,fetcher),root+'/search?'+params,{headers});
+  if (data?.total === 0 && (data.data == null || (Array.isArray(data.data)&&!data.data.length))) return [];
+  if (!Array.isArray(data?.data) || data.total===0) throw invalid();
+  const rows = data.data.slice(0,limit);
+  if(rows.some(p=>!/^[a-f0-9]{40}$/i.test(p?.paperId)))throw invalid();
   if (
     !rows.length ||
     rows.some(

@@ -165,7 +165,31 @@ export function readingGuide(question, sources, warnings) {
       'Transits measure a dip in starlight. For a small planet crossing a uniform, undiluted star, the depth is approximately the squared planet-to-star radius ratio. The orbit must be aligned for a transit to occur.\nRadial velocities track the stellar Doppler shift. For a low-mass planet, the signal constrains the minimum mass (M sin i) given the stellar mass and orbital solution. Stellar activity can mimic a signal.\nTogether, transit geometry and velocities can constrain mass and radius, and hence mean density.\nBackground reading: https://arxiv.org/abs/1210.2471';
     terms = /mass|radius|density|Doppler|inclination/i;
   }
-  const words = question.toLowerCase().match(/[a-z]{5,}/g) || [];
+  const words = [
+    ...new Set(question.toLowerCase().match(/[a-z]{4,}/g) || []),
+  ].filter(
+    (w) =>
+      ![
+        'what',
+        'research',
+        'about',
+        'explain',
+        'recent',
+        'using',
+        'compare',
+        'with',
+        'from',
+        'which',
+        'evidence',
+        'studies',
+        'paper',
+        'these',
+        'those',
+        'does',
+        'that',
+        'have',
+      ].includes(w),
+  );
   const picks = sources
     .flatMap((s) => {
       const candidates = (s.snippet || '')
@@ -181,24 +205,44 @@ export function readingGuide(question, sources, warnings) {
         words.filter((w) => x.toLowerCase().includes(w)).length +
         (terms?.test(x) ? 4 : 0);
       const quote = candidates.sort((a, b) => score(b) - score(a))[0];
-      return quote && score(quote) > 0
+      return quote &&
+        score(quote) >= (terms ? 4 : Math.min(2, Math.max(1, words.length)))
         ? [{ s, quote, score: score(quote) }]
         : [];
     })
     .sort((a, b) => b.score - a.score)
+    .filter((x, i, all) => all.findIndex((y) => y.quote === x.quote) === i)
     .slice(0, 3);
-  if (!picks.length && !background) return null;
-  const citations = picks.length
-    ? picks.map(({ s, quote }) => ({ ...s, supporting_quotes: [quote] }))
-    : sources.slice(0, 3);
+  if (!picks.length) return null;
+  const citations = picks.map(({ s, quote }) => ({
+    ...s,
+    supporting_quotes: [quote],
+  }));
   const answer = [
-    background && 'Background overview · reference notes\n' + background,
     picks.length
-      ? 'Retrieved excerpts\n' +
+      ? 'Evidence from the retrieved papers\n' +
         picks
-          .map(({ quote }, i) => '“' + quote + '” [' + (i + 1) + ']')
+          .map(
+            ({ quote, s }, i) =>
+              (s.year ? String(s.year) + ' · ' : '') +
+              (/uncertain|limitations?|cannot|may be|alternative|could be|tentative/i.test(
+                quote,
+              )
+                ? 'Caveat'
+                : /model|simulat|hypothes/i.test(quote)
+                  ? 'Model or interpretation'
+                  : 'Source passage') +
+              ' [' +
+              (i + 1) +
+              ']\n“' +
+              quote +
+              '”',
+          )
           .join('\n\n')
       : 'Related sources are listed below.',
+    background &&
+      picks.length < 2 &&
+      'Background overview · reference notes\n' + background,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -214,6 +258,67 @@ export function readingGuide(question, sources, warnings) {
     warnings: [
       ...warnings,
       'A checked synthesis was unavailable. Review the linked studies and their assumptions before drawing conclusions.',
+    ],
+  };
+}
+
+// Keep independently supported statements from a mixed draft. Never present a
+// partial result as a fully checked answer or detach a claim from its quotes.
+export function checkedFindings(claims, sources, warnings) {
+  const kept = claims.filter(
+    (c) =>
+      c.status === 'supported' &&
+      c.text?.trim() &&
+      !/^(?:therefore|thus|this|these|it|they|also|hence|however)\b/i.test(
+        c.text.trim(),
+      ) &&
+      c.citations?.length &&
+      c.citations.every(
+        (n) =>
+          Number.isInteger(n) &&
+          n > 0 &&
+          c.evidence?.some(
+            (e) =>
+              e.citation === n &&
+              e.quote?.trim() &&
+              sources[n - 1]?.snippet?.includes(e.quote),
+          ),
+      ),
+  );
+  if (!kept.length) return null;
+  const citations = sources.map((s, i) => ({
+    ...s,
+    supporting_quotes: [
+      ...new Set(
+        kept.flatMap((c) =>
+          c.evidence.filter((e) => e.citation === i + 1).map((e) => e.quote),
+        ),
+      ),
+    ],
+    claim_checks: kept.filter((c) => c.citations.includes(i + 1)),
+  }));
+  const answer = kept
+    .map(
+      (c) =>
+        c.text.replace(/\[\d+\]/g, '').trim() +
+        ' ' +
+        c.citations.map((n) => '[' + n + ']').join(' '),
+    )
+    .join('\n\n');
+  return {
+    answer: 'Findings with supporting passages\n\n' + answer,
+    citations,
+    claim_checks: kept,
+    confident: false,
+    verification_complete: false,
+    scientifically_verified: false,
+    used_web: kept.some((c) =>
+      c.citations.some((n) => sources[n - 1].origin === 'web'),
+    ),
+    follow_up_questions: [],
+    warnings: [
+      ...warnings,
+      'Partial answer. Statements that failed evidence checks were omitted.',
     ],
   };
 }
