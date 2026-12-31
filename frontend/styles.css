@@ -156,3 +156,6 @@
   .main:has(#empty:not([hidden])) .empty-state{padding-bottom:12px}
   .main:has(#empty:not([hidden])) .chat-scroll{padding-bottom:8px}
 }
+
+#workspace[aria-busy="true"] .send{opacity:.55}
+#workspace[aria-busy="true"] .composer-note{color:#c0c6db}

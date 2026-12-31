@@ -107,7 +107,14 @@ async function enterWorkspace(user) {
   $('profileName').textContent = user.name;
   $('profileInitial').textContent = user.name[0].toUpperCase();
   applyPreferences(user.settings);
+  const draft=$('question').value;
   resetChat();
+  $('question').value=draft;
+  if(draft)$('question').dispatchEvent(new Event('input'));
+  $('workspace').removeAttribute('aria-busy');
+  document.querySelectorAll('[data-boot-lock]').forEach(node=>node.inert=false);
+  $('send').disabled=!!user.localOnly;
+  updateCapabilityNote();
   if (user.localOnly) {
     document.querySelectorAll('[data-remote-tool]').forEach((node) => { node.hidden = true; });
     $('chatTitle').textContent = 'Guest workspace';
@@ -551,7 +558,7 @@ $('chatForm').append(cancelAnswer);
 $('chatForm').onsubmit = async (event) => {
   event.preventDefault();
   const question = $('question').value.trim();
-  if (!question || state.busy) return;
+  if (!question || state.busy || !state.user || state.user.localOnly) return;
   const requestUser = state.user;
   researchController = new AbortController();
   cancelAnswer.hidden = false;

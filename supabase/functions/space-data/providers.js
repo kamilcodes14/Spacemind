@@ -1,9 +1,10 @@
+import {sample as gaiaSample,retrievedAt as snapshotTime} from './gaia-sample.js';
 import {validateTool} from '../_shared/science-tools.js';
 import {HttpError} from '../_shared/http.js';
 const endpoints={horizons:'https://ssd.jpl.nasa.gov/api/horizons.api',mast:'https://mast.stsci.edu/api/v0/invoke',pds:'https://pds.nasa.gov/api/search/1/products',weather:'https://services.swpc.noaa.gov',launches:'https://ll.thespacedevs.com/2.3.0/launches/upcoming/'};
 // Bounded responses, request timeouts, and fixed upstream hosts. Never proxy user URLs.
 async function get(url,fetcher,options={},parseTable=null){
- const response=await fetcher(url,{...options,signal:AbortSignal.timeout(parseTable?5000:25000),headers:{Accept:'application/json',...options.headers}});
+ const response=await fetcher(url,{...options,signal:options.signal??AbortSignal.timeout(parseTable?5000:25000),headers:{Accept:'application/json',...options.headers}});
  if(!response.ok||!response.body){
   const error=new HttpError(response.status===429?429:503,'This data source is temporarily unavailable. Please try again later.');
   error.upstreamStatus=response.status;
@@ -138,7 +139,20 @@ export async function queryProvider(input,fetcher=fetch,env={}){
      const tap=new URL(catalogueQuery({kind:'gaia',params:p}).u);
      tap.searchParams.set('QUERY',`SELECT TOP 100 source_id,ra,dec,parallax,phot_g_mean_mag FROM gaiadr3.gaia_source WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',${p.ra},${p.dec},${p.radius}))`);
      provider='ESA Gaia DR3 · VizieR fallback';
-     const result=await get(tap.href,fetcher);
+     let result;
+     for(let attempt=0;attempt<2;attempt++){
+      try{
+       result=await get(tap.href,fetcher,{redirect:'manual',signal:AbortSignal.timeout(14000)});
+       break;
+      }catch(e){
+       if(!unavailable(e))throw e;
+       if(!attempt){await new Promise(resolve=>setTimeout(resolve,500));continue;}
+       if(p.ra!==56.75||p.dec!==24.12||p.radius!==0.1)throw e;
+       return {kind,provider:'ESA Gaia DR3 · offline snapshot',source:tap.href,retrieved_at:snapshotTime,
+        request:p,rows:gaiaSample.map(([Source,RA_ICRS,DE_ICRS,Plx,Gmag])=>({Source,RA_ICRS,DE_ICRS,Plx,Gmag})),
+        fallback:true,snapshot:true,note:'Both live catalogues are unavailable. Saved ESA/Gaia/DPAC sample from '+snapshotTime.slice(0,10)+' for this exact cone. 100 rows in archive order. ICRS degrees at J2016.0, parallax in mas, G in mag. No membership or quality cuts.'};
+      }
+     }
      if(!Array.isArray(result?.metadata)||result.metadata.map(x=>x?.name?.toLowerCase()).join(',')!=='source_id,ra,dec,parallax,phot_g_mean_mag'||!Array.isArray(result.data)||result.data.length>100)throw new HttpError(503,'Invalid ESA Gaia table.');
      const rows=result.data.map(row=>{
       if(!Array.isArray(row)||row.length!==5||!/^\d+$/.test(String(row[0]))||!row.slice(1,3).every(Number.isFinite)||!row.slice(3).every(v=>v===null||Number.isFinite(v)))throw new HttpError(503,'Invalid Gaia record.');

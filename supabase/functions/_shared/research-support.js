@@ -190,59 +190,109 @@ export function readingGuide(question, sources, warnings) {
         'have',
       ].includes(w),
   );
-  const picks = sources
-    .flatMap((s) => {
-      const candidates = (s.snippet || '')
+  // Match concepts to complete sentences, never infer a result from a title.
+  const concepts = gd.test(question)
+    ? [
+        [
+          'Stream structure',
+          /\b(spurs?|gaps?|underdensit\w*|density variations?)\b/i,
+        ],
+        [
+          'Possible perturbers',
+          /\b(subhalos?|perturbers?|encounters?|baryonic|subhaloes)\b/i,
+        ],
+        ['Velocity measurements', /velocity dispersion|dynamical heating/i],
+      ]
+    : gaia.test(question) && stream.test(question)
+      ? [
+          [
+            'Origin of the debris',
+            /stripp|disrupt|tidal debris|tidal tails|dissolv|progenitor/i,
+          ],
+          ['Gaia measurements', /proper motions?|astrometr|parallax/i],
+          [
+            'Evolution of the stream',
+            /phase.mix|remain.*coherent|orbital energ/i,
+          ],
+        ]
+      : transit.test(question) && rv.test(question)
+        ? [
+            [
+              'Transit measurements',
+              /\b(radius|radii|depth|dimming|light curve|photometr\w*)\b/i,
+            ],
+            ['Velocity measurements', /\b(mass(?:es)?|doppler|inclination)\b/i],
+            [
+              'Joint constraints',
+              /\b(densit\w*|mass.radius|combined|joint analysis)\b/i,
+            ],
+          ]
+        : [];
+  const candidates = sources
+    .flatMap((s) =>
+      (s.snippet || '')
         .split(/(?<=[.!?])\s+(?=[A-Z])/)
         .filter(
           (x) =>
             x.length >= 40 &&
             x.length < 410 &&
             /[.!?]$/.test(x) &&
-            !/(?:https?:|\[\d+\])/.test(x),
-        );
-      const score = (x) =>
-        words.filter((w) => x.toLowerCase().includes(w)).length +
-        (terms?.test(x) ? 4 : 0);
-      const quote = candidates.sort((a, b) => score(b) - score(a))[0];
-      return quote &&
-        score(quote) >= (terms ? 4 : Math.min(2, Math.max(1, words.length)))
-        ? [{ s, quote, score: score(quote) }]
-        : [];
-    })
-    .sort((a, b) => b.score - a.score)
-    .filter((x, i, all) => all.findIndex((y) => y.quote === x.quote) === i)
-    .slice(0, 3);
+            !/(?:https?:|\[\d+\]|\$|\\[a-z]|<\/?mml:|^This (?:assumption|value|result)|that degeneracy)/i.test(
+              x,
+            ),
+        )
+        .map((quote) => {
+          const hits = concepts.filter(([, re]) => re.test(quote));
+          const score =
+            words.filter((w) => quote.toLowerCase().includes(w)).length +
+            (terms?.test(quote) ? 4 : 0) +
+            hits.length * 5 +
+            (hits.length &&
+            /detect|observ|found|show|suggest|evidence|constrain|identify|measure|explain|uncertain|remains?/i.test(
+              quote,
+            )
+              ? 3
+              : 0);
+          return { s, quote, hits, score };
+        }),
+    )
+    .filter(
+      (x) => x.score >= (terms ? 4 : Math.min(2, Math.max(1, words.length))),
+    )
+    .sort((a, b) => b.score - a.score);
+  const picks = [];
+  function pick(label) {
+    const available = candidates.filter(
+      (x) =>
+        (!label || x.hits.some(([k]) => k === label)) &&
+        !picks.some((y) => y.quote === x.quote),
+    );
+    const item =
+      available.find((x) => !picks.some((y) => y.s === x.s)) || available[0];
+    if (item) picks.push({ ...item, label: label || 'Relevant passage' });
+  }
+  for (const [label] of concepts) pick(label);
+  for (let i = picks.length; i < 3; i++) pick();
   if (!picks.length) return null;
-  const citations = picks.map(({ s, quote }) => ({
+  const selected = [...new Set(picks.map((x) => x.s))];
+  const citations = selected.map((s) => ({
     ...s,
-    supporting_quotes: [quote],
+    supporting_quotes: picks.filter((x) => x.s === s).map((x) => x.quote),
   }));
   const answer = [
-    picks.length
-      ? 'Evidence from the retrieved papers\n' +
-        picks
-          .map(
-            ({ quote, s }, i) =>
-              (s.year ? String(s.year) + ' · ' : '') +
-              (/uncertain|limitations?|cannot|may be|alternative|could be|tentative/i.test(
-                quote,
-              )
-                ? 'Caveat'
-                : /model|simulat|hypothes/i.test(quote)
-                  ? 'Model or interpretation'
-                  : 'Source passage') +
-              ' [' +
-              (i + 1) +
-              ']\n“' +
-              quote +
-              '”',
-          )
-          .join('\n\n')
-      : 'Related sources are listed below.',
-    background &&
-      picks.length < 2 &&
-      'Background overview · reference notes\n' + background,
+    'Evidence from the retrieved papers',
+    ...picks.map(
+      ({ quote, s, label }) =>
+        label +
+        ' [' +
+        (selected.indexOf(s) + 1) +
+        ']' +
+        (s.year ? ' · ' + s.year : '') +
+        '\n“' +
+        quote +
+        '”',
+    ),
+    background && 'Background overview · reference notes\n' + background,
   ]
     .filter(Boolean)
     .join('\n\n');
