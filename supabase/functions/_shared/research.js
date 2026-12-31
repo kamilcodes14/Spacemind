@@ -1,4 +1,4 @@
-import {focusSearch,adsResearch,cleanRefs,excerptReport,readingGuide,checkedFindings} from './research-support.js';
+import {focusSearch,adsResearch,cleanRefs,excerptReport,readingGuide,checkedFindings,focusedEvidence} from './research-support.js';
 import {scholarPapers} from './scholar.js';
 import { verifyCatalogue } from './catalogue.js';
 import { modelCandidates, completionBody, routerEnv } from './models.js';
@@ -622,7 +622,7 @@ export async function research(input, history, deps) {
     stage: 'ranking',
     message: 'Ranking the most relevant evidence…',
   });
-  const ranked = await rerankSources(focus ? input.question : query, sources, {
+  const ranked = focus && input.useWeb!==true ? focusedEvidence(input.question,sources) : await rerankSources(query, sources, {
     env,
     fetcher,
     complete,
@@ -675,7 +675,7 @@ export async function research(input, history, deps) {
             'Multiple numbered excerpts can be pages of the same paper. Count distinct document_id values, not excerpts, when describing the number of papers.',
         }
       : {}),
-    history: history.slice(-10).map((m) => ({
+    history: history.slice(focus ? -2 : -10).map((m) => ({
       question: m.question.slice(0, 600),
       answer: m.answer.slice(0, 1000),
     })),

@@ -223,3 +223,25 @@ test('evidence comparison retrieves distinct cited method constraints', () => {
   assert.match(r.answer, /Transit measurements \[1\]/);
   assert.match(r.answer, /Velocity measurements \[2\]/);
 });
+import { focusedEvidence } from '../../supabase/functions/_shared/research-support.js';
+test('focused ranking retains contiguous source text and excludes a false method label', () => {
+  const q = 'Compare transit and radial velocity methods.';
+  const original =
+    'A generic project description. '.repeat(90) +
+    'Radial velocities constrain minimum masses. Orbital inclination remains uncertain.';
+  const r = focusedEvidence(q, [{ snippet: original }]);
+  const part = r.sources[0].snippet;
+  assert(original.includes(part));
+  assert(part.includes('Orbital inclination'));
+  assert(part.length <= 1100);
+  const evidence = readingGuide(
+    q,
+    [
+      {
+        snippet: 'We investigated a range of potential mass-radius relations.',
+      },
+    ],
+    [],
+  );
+  assert(!evidence?.answer.includes('Velocity measurements'));
+});

@@ -190,44 +190,7 @@ export function readingGuide(question, sources, warnings) {
         'have',
       ].includes(w),
   );
-  // Match concepts to complete sentences, never infer a result from a title.
-  const concepts = gd.test(question)
-    ? [
-        [
-          'Stream structure',
-          /\b(spurs?|gaps?|underdensit\w*|density variations?)\b/i,
-        ],
-        [
-          'Possible perturbers',
-          /\b(subhalos?|perturbers?|encounters?|baryonic|subhaloes)\b/i,
-        ],
-        ['Velocity measurements', /velocity dispersion|dynamical heating/i],
-      ]
-    : gaia.test(question) && stream.test(question)
-      ? [
-          [
-            'Origin of the debris',
-            /stripp|disrupt|tidal debris|tidal tails|dissolv|progenitor/i,
-          ],
-          ['Gaia measurements', /proper motions?|astrometr|parallax/i],
-          [
-            'Evolution of the stream',
-            /phase.mix|remain.*coherent|orbital energ/i,
-          ],
-        ]
-      : transit.test(question) && rv.test(question)
-        ? [
-            [
-              'Transit measurements',
-              /\b(radius|radii|depth|dimming|light curve|photometr\w*)\b/i,
-            ],
-            ['Velocity measurements', /\b(mass(?:es)?|doppler|inclination)\b/i],
-            [
-              'Joint constraints',
-              /\b(densit\w*|mass.radius|combined|joint analysis)\b/i,
-            ],
-          ]
-        : [];
+  const concepts = conceptTests(question);
   const candidates = sources
     .flatMap((s) =>
       (s.snippet || '')
@@ -370,5 +333,98 @@ export function checkedFindings(claims, sources, warnings) {
       ...warnings,
       'Partial answer. Statements that failed evidence checks were omitted.',
     ],
+  };
+}
+
+function conceptTests(question) {
+  // Match concepts to complete sentences, never infer a result from a title.
+  return gd.test(question)
+    ? [
+        [
+          'Stream structure',
+          /\b(spurs?|gaps?|underdensit\w*|density variations?)\b/i,
+        ],
+        [
+          'Possible perturbers',
+          /\b(subhalos?|perturbers?|encounters?|baryonic|subhaloes)\b/i,
+        ],
+        ['Stream kinematics', /velocity dispersion|dynamical heating/i],
+      ]
+    : gaia.test(question) && stream.test(question)
+      ? [
+          [
+            'Origin of the debris',
+            /stripp|disrupt|tidal debris|tidal tails|dissolv/i,
+          ],
+          ['Astrometry', /proper motions?|astrometr|parallax/i],
+          [
+            'Evolution of the stream',
+            /phase.mix|remain.*coherent|orbital energ/i,
+          ],
+        ]
+      : transit.test(question) && rv.test(question)
+        ? [
+            [
+              'Transit measurements',
+              /(?=.*\btransit\w*)(?=.*\b(radius|radii|depth|dimming|light curve|photometr\w*)\b)/i,
+            ],
+            [
+              'Velocity measurements',
+              /\b(radial.velocity|radial.velocities|RVs?|doppler)\b/i,
+            ],
+            [
+              'Joint constraints',
+              /(?=.*\btransit\w*)(?=.*\b(radial.velocit\w+|RVs?|doppler)\b)(?=.*\b(combin\w+|joint\w*|together|simultaneous\w*)\b)/i,
+            ],
+          ]
+        : [];
+}
+
+// Rank already topic-filtered sources without another model round trip.
+// Keep contiguous text (including nearby limitations) and retain source IDs.
+export function focusedEvidence(question, sources) {
+  const tests = conceptTests(question);
+  const words = [...new Set(question.toLowerCase().match(/[a-z]{5,}/g) || [])];
+  const rank = (text) =>
+    tests.filter(([, test]) => test.test(text)).length * 5 +
+    words.filter((w) => text.toLowerCase().includes(w)).length;
+  const docs = sources
+    .map((s) => {
+      const text = s.snippet || '';
+      const parts = [
+        ...text.matchAll(
+          /(?:^|(?<=[.!?])\s+)[A-Z][\s\S]*?[.!?](?=\s+[A-Z]|$)/g,
+        ),
+      ];
+      const best = parts
+        .filter((m) => m[0].length <= 800)
+        .sort((a, b) => rank(b[0]) - rank(a[0]))[0];
+      let snippet = text;
+      if (text.length > 1100 && best) {
+        let first = best.index,
+          last = first + best[0].length;
+        for (const m of parts.slice().reverse())
+          if (m.index < first && last - m.index <= 650) first = m.index;
+        for (const m of parts)
+          if (m.index >= last && m.index + m[0].length - first <= 1100)
+            last = m.index + m[0].length;
+        snippet = text.slice(first, last).trim();
+      }
+      const title = s.title || s.source_file || '';
+      return {
+        source: {
+          ...s,
+          snippet,
+          excerpt_truncated:
+            s.excerpt_truncated || text.length > snippet.length,
+        },
+        score: rank(snippet) + rank(title) + (s.origin === 'web' ? 0 : 2),
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+  return {
+    sources: docs.slice(0, 5).map((x) => x.source),
+    method: 'topic_and_passage',
+    degraded: false,
   };
 }
