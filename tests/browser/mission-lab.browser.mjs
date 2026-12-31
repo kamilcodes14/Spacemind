@@ -309,6 +309,7 @@ await scenario('Dashboard navigation preserves research entry points on desktop 
     }
   }
   async function openMobileNav() {
+    await page.waitForFunction(() => document.getElementById('sidebar').getBoundingClientRect().right <= 1 || getComputedStyle(document.getElementById('sidebar')).pointerEvents==='none');
     await clickVisible('#openSidebar');
     await page.waitForFunction(() => document.getElementById('sidebar').getBoundingClientRect().left >= -1 &&
       document.getElementById('sidebar').classList.contains('open'));

@@ -131,3 +131,6 @@
 @media (prefers-reduced-motion:no-preference){.composer:focus-within::before{animation:dashboard-glow 7s ease-in-out infinite alternate}@keyframes dashboard-glow{from{opacity:.65;transform:scale(.99)}to{opacity:1;transform:scale(1.01)}}}
 
 .composer .dashboard-attach{width:33px;height:33px;display:grid;place-items:center;flex:none;border-radius:50%;background:#181a21;border:1px solid #31343f;color:#c4cadb}.composer .dashboard-attach:hover{border-color:#8395bf}
+
+/* A closing mobile drawer must not intercept the opener during its transition. */
+@media(max-width:700px){.sidebar:not(.open){pointer-events:none}.sidebar.open{pointer-events:auto}}
