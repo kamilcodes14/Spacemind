@@ -1,3 +1,5 @@
+import {renderStudy,attachRun,clearDraft} from './study-desk.js';
+import {addToReview,renderReview,review} from './evidence-review.js';
 import {
   runIntelligenceOnSelection,
   runGapFinderOnSelection,
@@ -188,7 +190,7 @@ function graphView(source, groups) {
     },
     'Cited by',
   );
-  add(
+  if(groups['Related papers'])add(
     'text',
     {
       x: 380,
@@ -203,37 +205,63 @@ function graphView(source, groups) {
   return svg;
 }
 async function graph(source) {
-  const id = source.arxiv_id
-    ? 'ARXIV:' + source.arxiv_id
-    : source.doi
-      ? 'DOI:' + source.doi
-      : source.paperId || null;
-  if (!id)
-    throw Error(
-      'This source has no supported paper identifier. Use Discover to find its record.',
-    );
-  const d = dialog('Citation graph and related papers');
-  d.body.textContent = 'Loading references, citations and related papers…';
-  try {
-    const result = await request('/discovery', { kind: 'graph', paper_id: id });
-    d.body.replaceChildren();
-    d.body.append(graphView(source, result.groups));
-    d.body.append(
-      el(
-        'p',
-        'Links show the first 20 results per relationship; this is not a complete citation network.',
-        'notice',
-      ),
-    );
-    for (const [group, items] of Object.entries(result.groups)) {
-      d.body.append(el('h3', group));
-      renderPapers(d.body, items);
-    }
-    if (result.warnings.length)
-      d.body.append(el('p', result.warnings.join(' '), 'notice'));
-  } catch (e) {
-    d.body.textContent = e.message;
+ const doi = source.doi?.replace(/^https?:\/\/(?:dx\.)?doi.org\//i,'').trim();
+ const bibcode=source.bibcode || source.url?.match(/^https:\/\/ui\.adsabs\.harvard\.edu\/abs\/([^/]+)/i)?.[1];
+ const shared=doi?'DOI:'+doi:source.arxiv_id?'ARXIV:'+source.arxiv_id:null;
+ const ids={ads:bibcode?'BIBCODE:'+bibcode:shared,opencitations:doi?'DOI:'+doi:null,scholar:source.paperId||shared};
+ if(!ids.ads&&!ids.scholar)throw Error('Choose a paper with an ADS record, DOI, arXiv or Semantic Scholar ID.');
+ const d=dialog('Citation graph and related papers');
+ const provider=el('select'), output=el('div');
+ provider.setAttribute('aria-label','Citation source');
+ for(const [value,label] of [['ads','NASA ADS'],['opencitations','OpenCitations'],['scholar','Semantic Scholar (optional)']]){
+  const option=el('option',label+(ids[value]?'':value==='opencitations'?' · DOI required':' · ID required'));
+  option.value=value;
+  option.disabled=!ids[value];
+  provider.append(option);
+ }
+ provider.value=source.paperId||!ids.ads?'scholar':'ads';
+ d.body.append(el('h3',source.title||source.source_file||shared),provider,output);
+ let sequence=0;
+ async function load(){
+  const version=++sequence, key=provider.value, label=provider.selectedOptions[0].textContent;
+  const status=el('p','Loading '+label+'…','notice');
+  status.setAttribute('role','status');
+  output.replaceChildren(status);
+  try{
+   const data=await request('/discovery',{kind:'graph',provider:key,paper_id:ids[key]});
+   if(version!==sequence||!d.dialog.open)return;
+   if((data.source||'scholar')!==key)throw Error('The source changed. Retry this lookup.');
+   const groups=['References','Cited by','Related papers'].filter(k=>data.groups[k]).map(k=>[k,data.groups[k]]);
+   status.textContent=groups.length?label+' · '+(data.cached?'Cached':'Live')+' · '+groups.map(([k,v])=>k+' '+v.length).join(' · '):label+' · Unavailable';
+   if(data.related_method && data.groups['Related papers'])output.append(el('p',data.related_method,'notice'));
+   for(const message of data.warnings)output.append(el('p',message,'notice'));
+   output.append(el('p',key==='opencitations'?'Up to 20 DOI links per direction from OpenCitations. Paper details from NASA ADS when available. Select NASA ADS for related papers.':'Up to 20 papers per group. Dashed links show similarity only.', 'notice'));
+   if(groups.some(([,items])=>items.length))output.append(graphView(source,data.groups));
+   const sections=el('div');
+   const tabs=el('div');
+   Object.assign(tabs.style,{display:'flex',flexWrap:'wrap',gap:'6px'});
+   const controls=[];
+   function display(group,items){
+    controls.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.group===group)));
+    sections.replaceChildren(el('h3',group));
+    renderPapers(sections,items,label+' · '+group);
+   }
+   for(const [group,items] of groups){
+    const b=button(group+' ('+items.length+')',()=>display(group,items));
+    b.dataset.group=group; controls.push(b);tabs.append(b);
+   }
+   output.append(tabs,sections);
+   const first=groups.find(([,v])=>v.length)||groups[0];
+   if(first)display(...first);
+   if(data.warnings.length||data.fallback)output.append(button('Retry lookup',load));
+  }catch(e){
+   if(version!==sequence||!d.dialog.open)return;
+   status.textContent=label+' · '+e.message;
+   output.append(button('Retry lookup',load));
   }
+ }
+ provider.onchange=load;
+ await load();
 }
 function dialog(title) {
   const d = el('dialog', null, 'research-dialog'),
@@ -249,20 +277,37 @@ function dialog(title) {
   d.showModal();
   return { dialog: d, body };
 }
-function renderPapers(host, items) {
+function renderPapers(host, items, source='Citation graph') {
   if (!items.length) host.append(el('p', 'No records returned.'));
   for (const p of items) {
     const card = el('article', null, 'resource-card');
+    if(p.identifier_only){
+      card.append(link(p.url,p.title),el('p','OpenCitations · DOI only'),button('Citations / related',()=>graph(p)));
+      host.append(card);
+      continue;
+    }
     card.append(
       link(p.url, p.title || 'Paper'),
+      ...(p.archive_url && p.archive_url !== p.url
+        ? [link(p.archive_url, ' · OpenAlex record')]
+        : []),
       el(
         'p',
         [p.year, (p.authors || []).join(', ')].filter(Boolean).join(' · '),
       ),
-      el('p', p.snippet || ''),
+      el(
+        'p',
+        [p.doi && 'DOI ' + p.doi, p.arxiv_id && 'arXiv ' + p.arxiv_id]
+          .filter(Boolean)
+          .join(' · '),
+      ),
+      el('p', p.snippet || 'Abstract unavailable.'),
+      ...(!p.url ? [el('p', 'No paper link supplied.')] : []),
       button('Save paper', () => saveSource(p)),
       button('Citations / related', () => graph(p)),
     );
+    const add=button('Add to evidence review',()=>{add.textContent=addToReview(p,source)});
+    card.append(add);
     host.append(card);
   }
 }
@@ -306,13 +351,21 @@ async function viewPaper(id) {
     choose.onchange = () =>
       (text.textContent =
         pages[Number(choose.value)]?.text || 'No text extracted on this page.');
-    d.body.append(choose, text);
+    const addPage=button('Add excerpt to evidence review',()=>{
+      const page=pages[Number(choose.value)];
+      if(!page?.text?.trim())throw Error('This excerpt has no text to review.');
+      const m=p.metadata||{};
+      const source='My papers · '+choose.selectedOptions[0].textContent+
+        (page.text.length>12000?' · first 12,000 characters':'');
+      addPage.textContent=addToReview({title:p.title,authors:Array.isArray(m.authors)?m.authors:[],year:m.year,doi:m.doi,arxiv_id:m.arxiv_id,url:m.url,snippet:page.text.slice(0,12000)},source);
+    });
+    d.body.append(choose, addPage, text);
     choose.onchange();
   } catch (e) {
     d.body.textContent = e.message;
   }
 }
-async function open() {
+async function open(initialTab = 'papers', purpose = '') {
   if (!window.SpaceMindBackend)
     throw Error('The paper workspace requires the hosted account service.');
   const d = dialog('Your research library'),
@@ -347,7 +400,13 @@ async function open() {
     const version = ++viewVersion;
     content.replaceChildren(el('p', 'Loading…'));
     try {
-      if (tab === 'projects') {
+      if(tab==='study'){
+        renderStudy(content,{el,button,link,search:async terms=>{
+          await show('discover');
+          const input=content.querySelector('[aria-label="Paper search"]');
+          if(input){input.value=terms;input.dispatchEvent(new Event('input'));input.focus()}
+        }})
+      }else if(tab==='review'){renderReview(content,{el,button,link})} else if (tab === 'projects') {
         const projectHost = el('div');
         content.replaceChildren(projectHost);
         await mountProjects(projectHost, {
@@ -366,6 +425,7 @@ async function open() {
         ]);
         if (version !== viewVersion) return;
         content.replaceChildren();
+        if (purpose === 'evidence') content.append(el('p', 'Select one or more papers below, then choose Evidence-checked intelligence. Upload a PDF if your library is empty.', 'notice'));
         const upload = el('input');
         upload.type = 'file';
         upload.accept = '.pdf,application/pdf';
@@ -625,6 +685,7 @@ async function open() {
           ['arxiv', 'arXiv'],
           ['scholar', 'Semantic Scholar'],
           ['ads', 'NASA ADS'],
+          ['openalex', 'OpenAlex'],
         ]) {
           const o = el('option', t);
           o.value = v;
@@ -634,23 +695,81 @@ async function open() {
         const submit = el('button', 'Search', 'primary');
         form.append(q, provider, submit);
         content.append(form, results);
+        const labels = Object.fromEntries(
+          [...provider.options].map((o) => [o.value, o.textContent]),
+        );
+        labels.imported_corpus = 'Imported SpaceMind library';
+        results.setAttribute('role', 'status');
+        results.style.overflowWrap = 'anywhere';
+        form.style.flexWrap = 'wrap';
+        q.minLength = 2;
+        let generation = 0;
+        provider.onchange = q.oninput = () => {
+          generation++;
+          submit.disabled = false;
+          results.replaceChildren();
+        };
         form.onsubmit = async (e) => {
           e.preventDefault();
+          const kind = provider.value,
+            query = q.value.trim(),
+            id = ++generation;
+          const current = () =>
+            id === generation &&
+            version === viewVersion &&
+            provider.value === kind &&
+            q.value.trim() === query &&
+            d.dialog.open;
           submit.disabled = true;
-          results.textContent = 'Searching…';
+          results.textContent = 'Searching ' + labels[kind] + '…';
           try {
-            const data = await request('/discovery', {
-              kind: provider.value,
-              query: q.value,
-            });
-            results.replaceChildren();
+            const data = await request('/discovery', { kind, query });
+            if (!current()) return;
+            if (data.requested_source && data.requested_source !== kind)
+              throw Error('Archive mismatch. Please search again.');
+            const actual = data.source || kind;
+            const imported = actual === 'imported_corpus';
+            const status = imported
+              ? 'Imported'
+              : data.cached
+                ? 'Cached'
+                : 'Live';
+            results.replaceChildren(
+              el(
+                'p',
+                labels[actual] +
+                  ' · ' +
+                  status +
+                  ' · ' +
+                  query +
+                  (actual !== kind ? ' · Fallback for ' + labels[kind] : '') +
+                  (data.retrieved_at
+                    ? ' · ' + new Date(data.retrieved_at).toLocaleString()
+                    : ''),
+              ),
+            );
+            if(data.ordering==='citationCount')results.append(el('p','Semantic Scholar · Ordered by citation count','notice'));
             for (const warning of data.warnings || [])
               results.append(el('p', warning, 'notice'));
-            renderPapers(results, data.papers);
+            if(actual!==kind&&['ads','scholar'].includes(kind)){
+              const archive=kind==='ads'?'https://ui.adsabs.harvard.edu/search/q=':'https://www.semanticscholar.org/search?q=';
+              results.append(link(archive+encodeURIComponent(query),'Open this search on '+labels[kind]+' ↗'));
+            }
+            if (data.papers.length) renderPapers(results, data.papers, [labels[actual],status,query,data.retrieved_at].filter(Boolean).join(' · '));
+            else
+              results.append(
+                el(
+                  'p',
+                  imported
+                    ? 'No imported matches. Live search was unavailable.'
+                    : 'No matches in ' + labels[actual] + '.',
+                ),
+              );
           } catch (e) {
-            results.textContent = e.message;
+            if (current())
+              results.textContent = labels[kind] + ' · ' + e.message;
           } finally {
-            submit.disabled = false;
+            if (current()) submit.disabled = false;
           }
         };
       } else {
@@ -707,19 +826,25 @@ async function open() {
   for (const [key, label] of [
     ['papers', 'My papers'],
     ['discover', 'Discover'],
+    ['review','Evidence review'],
+    ['study','Research notebook'],
     ['digest', 'Daily digest'],
     ['projects', 'Projects'],
   ])
     nav.append(button(label, () => show(key)));
-  await show('papers');
+  await show(['papers', 'discover', 'digest', 'projects'].includes(initialTab) ? initialTab : 'papers');
 }
 window.SpaceMindPapers = {
+  attachRun,
   saveExecution: chooseProjectForExecution,
   open,
+  openGap: () => runGapFinderOnSelection([...state.selected]),
+  openEvidence: () => state.selected.length ? runIntelligenceOnSelection([...state.selected]) : open('papers', 'evidence'),
   saveSource,
   graph,
   selection: () => ({ paper_ids: [...state.selected], paper_task: state.task }),
-  reset: () => {
+  reset: (clearStudy=true) => {
+    if(clearStudy){review.length=0;clearDraft()}
     state.selected = [];
     state.task = 'chat';
     selectedNotice();

@@ -105,6 +105,7 @@ export function classifySource(s) {
       publication_status: 'nasa_technical_report',
       evidence_label: 'Abstract only · NASA technical report',
     };
+  if(o==='ads_abstract')return {evidence_kind:'abstract',publication_status:'unknown',evidence_label:'Abstract only · NASA ADS record'};
   if (o === 'semantic_scholar_abstract')
     return {
       evidence_kind: 'abstract',
@@ -358,7 +359,7 @@ const numTokens = (s) =>
       .replace(/(\d),(?=\d{3}\b)/g, '$1')
       .replace(/[\u2212\u2013\u2014]/g, '-')
       .matchAll(
-        /(?<![\w.])[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])/g,
+        /(?<![\w.])[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?(?!\w|\.\d)/g,
       ),
   ].map((m) => Number(m[0]));
 

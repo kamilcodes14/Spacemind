@@ -4,6 +4,7 @@ const url=process.env.SUPABASE_URL?.replace(/\/$/,'');
 const key=process.env.SUPABASE_PUBLISHABLE_KEY||process.env.SUPABASE_ANON_KEY;
 if(!url||!key) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY) before building.');
 const parsed=new URL(url);
+if(process.env.VERCEL_GIT_COMMIT_REF==='staging/research-workspace-20261230'&&url!=='https://wjqbudexefxsmapzzdxi.supabase.co')throw Error('Research preview requires the staging backend.');
 if(parsed.protocol!=='https:'&&!['localhost','127.0.0.1'].includes(parsed.hostname)) throw new Error('Supabase must use HTTPS outside local development.');
 if(!key.startsWith('sb_publishable_')){
   let role;try{role=JSON.parse(Buffer.from(key.split('.')[1],'base64url').toString()).role;}catch{}

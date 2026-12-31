@@ -99,6 +99,16 @@ const { app, cdn, appPort, cdnPort } = await startServers({
   key: path.join(tmp, 'k.pem'),
   pyodideDir,
 });
+// Local TLS fixture for environments where Chromium cannot remap a CDN hostname.
+// Only the test bundle references loopback. No production assets are overwritten.
+const localFixture = process.env.MISSION_LAB_LOOPBACK === '1';
+const fixtureScript = path.join(dist, 'assets/science.local.js');
+if (localFixture) {
+  fs.writeFileSync(fixtureScript, fs.readFileSync(path.join(dist, 'assets/science.js'), 'utf8')
+    .replaceAll('https://cdn.jsdelivr.net', 'https://127.0.0.1:' + cdnPort));
+  const pagePath = path.join(dist, 'test.html');
+  fs.writeFileSync(pagePath, fs.readFileSync(pagePath, 'utf8').replace('science.js','science.local.js'));
+}
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME || '/usr/bin/google-chrome',
   headless: true,
@@ -267,6 +277,114 @@ async function download(page, label, name) {
   await new Promise((resolve) => setTimeout(resolve, 200));
   return fs.readFileSync(path.join(downloads, name));
 }
+
+await scenario('Dashboard navigation preserves research entry points on desktop and mobile', async () => {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.setRequestInterception(true);
+  // Mock only the existing backend entry point, never the actual frontend handlers.
+  // This verifies navigation, not live-provider coverage or model output.
+  let browserOnly = false;
+  page.on('request', req => {
+    if (req.url().endsWith('/assets/backend.js')) {
+      return req.respond({ status: 200, contentType: 'text/javascript', body:
+        `window.SpaceMindBackend = { provider: 'supabase', request: async path => {
+          if(path === '/auth/me') return {id:'fixture',name:'Researcher',localOnly:${browserOnly},settings:{mode:'auto',depth:'technical',font_size:'medium'}};
+          if(path === '/capabilities') return {web_search: true};
+          if(['/chats','/papers','/collections','/projects','/learning-paths'].includes(path)) return [];
+          throw Error('Unexpected fixture request: '+path);
+        }};` });
+    }
+    return req.continue();
+  });
+  async function clickVisible(selector) {
+    await page.waitForSelector(selector,{visible:true});
+    try { await page.click(selector); } catch (e) {
+      const bounds=await page.$eval(selector, el => {
+        const r=el.getBoundingClientRect();
+        return {x:r.x,y:r.y,w:r.width,h:r.height,display:getComputedStyle(el).display};
+      });
+      throw Error(selector+' cannot be clicked at viewport '+page.viewport().width+': '+JSON.stringify(bounds)+'; '+e.message);
+    }
+  }
+  async function openMobileNav() {
+    await page.waitForFunction(() => document.getElementById('sidebar').getBoundingClientRect().right <= 1 || getComputedStyle(document.getElementById('sidebar')).pointerEvents==='none');
+    await clickVisible('#openSidebar');
+    await page.waitForFunction(() => document.getElementById('sidebar').getBoundingClientRect().left >= -1 &&
+      document.getElementById('sidebar').classList.contains('open'));
+  }
+  async function enter(width, local) {
+    browserOnly = local;
+    await page.setViewport({width,height:820});
+    await page.goto(`http://127.0.0.1:${appPort}/index.html`);
+    await page.waitForSelector('#workspace:not([hidden])');
+    if (width <= 700) await openMobileNav();
+  }
+  async function closeDialog() {
+    await page.evaluate(() => {
+      const dialog = document.querySelector('dialog[open]');
+      if (dialog) dialog.close();
+    });
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  }
+  async function nav(id) {
+    if (await page.$eval('#openSidebar', e=>getComputedStyle(e).display!=='none') &&
+      !(await page.$eval('#sidebar', e=>e.classList.contains('open')))) await openMobileNav();
+    await clickVisible('#'+id);
+  }
+  for(const width of [1366,390]) {
+    await enter(width, false);
+    assert.equal(await page.$$eval('.dashboard-tool:not([hidden])',e=>e.length),11);
+    assert.equal(await page.$eval('#researchMode', e=>e.value),'auto');
+    assert.equal(await page.$eval('#answerDepth', e=>e.value),'technical');
+    await page.waitForSelector('#toolSearch',{visible:true});
+    await page.type('#toolSearch','weather');
+    assert.equal(await page.$$eval('.dashboard-tool:not(.dashboard-filtered):not([hidden])',e=>e.length),1);
+    await page.$eval('#toolSearch',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});
+    await nav('dashboardGapBtn');
+    await page.waitForSelector('dialog[open] .gap-finder');
+    assert.match(await text(page,'dialog[open] h2'),/Research gap finder/i);
+    await closeDialog();
+    await nav('dashboardEvidenceBtn');
+    await page.waitForFunction(()=>document.querySelector('dialog[open] .research-body')?.textContent.includes('Select one or more papers'));
+    await closeDialog();
+    await nav('dashboardProjectsBtn');
+    await page.waitForSelector('dialog[open] input[aria-label="New project name"]');
+    await closeDialog();
+    for(const [id,kind] of [['dashboardDataBtn','gaia'],['nasaDataBtn','asteroids'],['spaceWeatherBtn','space-weather']]) {
+      await nav(id);
+      await page.waitForSelector('dialog[open] select[aria-label="Research tool"]');
+      assert.equal(await page.$eval('dialog[open] select[aria-label="Research tool"]',e=>e.value),kind);
+      await closeDialog();
+    }
+    await nav('pathsBtn');
+    await page.waitForFunction(()=>document.querySelector('#resourceDialog[open] #resourceBody')?.textContent.includes('No learning paths'));
+    await closeDialog();
+    await nav('dashboardHistoryBtn');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'searchChats');
+    await nav('researchHomeBtn');
+    assert.equal(await page.$eval('#empty',e=>e.hidden),false);
+    if(width<=700) await page.waitForFunction(()=>document.getElementById('sidebar').getBoundingClientRect().right<=1);
+    await clickVisible('#dashboardAttachBtn');
+    await page.waitForSelector('dialog[open] input[aria-label="Upload a paper PDF"]');
+    await closeDialog();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
+  await enter(390,true);
+  assert.equal(await page.$eval('#chatForm',e=>e.hidden),true);
+  assert.equal(await page.$eval('#dashboardGapBtn',e=>e.hidden),true);
+  assert.equal(await page.$eval('#libraryBtn',e=>e.hidden),true);
+  assert.equal(await page.$eval('#dashboardTopLibrary',e=>e.hidden),true);
+  assert.equal(await page.$eval('#scienceBtn',e=>e.hidden),false);
+  assert.equal(await page.$eval('#pathsBtn',e=>e.hidden),false);
+  await nav('scienceBtn');
+  await page.waitForSelector('dialog[open] select[aria-label="Research tool"]');
+  assert.equal(await page.$$eval('dialog[open] select[aria-label="Research tool"] option',e=>e.some(o=>o.value==='gaia')),false);
+  await closeDialog();
+  assert.deepEqual(errors,[]);
+  await page.close();
+});
 
 await scenario(
   'AI chat executes and displays a deterministic orbital calculation',
@@ -816,6 +934,7 @@ await Promise.all([
   new Promise((resolve) => app.close(resolve)),
   new Promise((resolve) => cdn.close(resolve)),
 ]);
+if(localFixture)fs.rmSync(fixtureScript,{force:true});
 fs.rmSync(path.join(dist, 'test.html'), { force: true });
 fs.rmSync(path.join(dist, 'assets/pdf-extract.test.js'), { force: true });
 fs.rmSync(tmp, { recursive: true, force: true });

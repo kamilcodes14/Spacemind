@@ -1,3 +1,6 @@
+import {queryProvider,catalogueQuery} from '../../supabase/functions/space-data/providers.js';
+import {calculator,profileCode} from './measure.js';
+import {audit} from './sample-audit.js';
 import { advancedDefaults, advancedTitles } from './advanced-recipes.js';
 import { csv } from './notebook.js';
 import { mountPython } from './python-client.js';
@@ -11,6 +14,7 @@ import {
 const cleanups = new Map();
 const titles = {
   ...advancedTitles,
+  calculator:'Scientific calculator', profile:'Dataset profile · CSV / FITS',
   gaia: 'ESA Gaia DR3',
   esa: 'ESA XMM-Newton',
   simbad: 'SIMBAD',
@@ -33,7 +37,8 @@ const titles = {
 };
 const defaults = {
   ...advancedDefaults,
-  gaia: { ra: 56.75, dec: 24.12, radius: 1 },
+  calculator:{}, profile:{filename:'measurements.csv'},
+  gaia: { ra: 56.75, dec: 24.12, radius: 0.1 },
   esa: { ra: 83.633, dec: 22.0145, radius: 0.5 },
   simbad: { ra: 83.633, dec: 22.0145, radius: 0.02 },
   vizier: { ra: 56.75, dec: 24.12, radius: 0.1 },
@@ -150,6 +155,13 @@ function renderData(host, data) {
       download(data, 'spacemind-' + data.kind + '.json'),
     ),
   );
+  if (['gaia','exoplanets','simbad','horizons','vizier'].includes(data.kind)&&Array.isArray(data.rows)) {
+    const summary=el('details'),stats=audit(data.rows);
+    summary.append(el('summary',null,'Check sample · '+data.rows.length+' rows'),el('p','science-note','Returned rows only. Values use archive units. Excludes missing and non-numeric entries.'));
+    for(const r of stats)summary.append(el('p','science-note',r.key+' · median '+r.median+' · range '+r.min+' to '+r.max+' · '+r.excluded+' excluded'));
+    if(stats.length)summary.append(button('Download sample audit',()=>download({provider:data.provider,retrieved_at:data.retrieved_at,request:data.request,stats},'sample-audit.json')));
+    host.append(summary)
+  }
   if (['asteroids', 'weather', 'space-weather'].includes(data.kind)) {
     if (Array.isArray(data.rows))
       host.append(
@@ -274,10 +286,24 @@ async function fetchData(host, tool, trigger) {
     if (tool.kind === 'space-weather') data.kind = 'space-weather';
     renderData(host, data);
   } catch (e) {
-    host.replaceChildren(
-      el('p', 'error', e.message),
-      button('Retry', () => fetchData(host, tool, trigger)),
-    );
+    host.replaceChildren(el('p','error',e.message));
+    if(e.status!==429)host.append(button('Retry',()=>fetchData(host,tool,trigger)));
+    if([503,504].includes(e.status)&&['exoplanets','gaia','simbad','vizier'].includes(tool.kind)){
+      let archive;
+      // Construct the identical validated public query without making an implicit request.
+      try{archive=catalogueQuery(tool).u}catch{}
+      if(archive){
+        const direct=button('Fetch directly from archive',async()=>{
+          direct.disabled=true;
+          const message=el('p','science-note','Requesting public data…');host.append(message);
+          try{
+            const data=await queryProvider(tool,(url,options)=>fetch(url,{...options,credentials:'omit',referrerPolicy:'no-referrer'}));
+            data.provider+=' · Direct browser request';renderData(host,data)
+          }catch(err){message.textContent=err.message+' Open the archive query to inspect the source.'}
+        });
+        host.append(el('p','science-note','Direct requests send your search parameters to the public archive without your SpaceMind credentials.'),direct,link(archive,'Open archive query ↗'));
+      }
+    }
   } finally {
     host.setAttribute('aria-busy', 'false');
     if (trigger) trigger.disabled = false;
@@ -418,6 +444,7 @@ new MutationObserver(() => {
 }).observe(document.documentElement, { childList: true, subtree: true });
 function openLab(initialKind) {
   let dialog = document.getElementById('scienceDialog');
+  if(dialog&&!dialog.open){dialog.remove();dialog=null}
   if (dialog) {
     if (titles[initialKind]) {
       const select = dialog.querySelector('select[aria-label="Research tool"]');
@@ -439,7 +466,7 @@ function openLab(initialKind) {
   select.setAttribute('aria-label', 'Research tool');
   const local = window.SpaceMindUI?.browserOnly?.();
   const browserTools = new Set([
-    'orbit', 'lagrange', 'hohmann', 'rocket', 'spice', 'python',
+    'orbit', 'lagrange', 'hohmann', 'rocket', 'spice', 'python','calculator','profile',
     ...Object.keys(advancedDefaults),
   ]);
   Object.entries(titles)
@@ -588,6 +615,8 @@ function openLab(initialKind) {
     }
     output.replaceChildren();
     try {
+      if(select.value==='calculator')return calculator(output,{el,button,download});
+      if(select.value==='profile')return mountTool(output,{kind:'python',params:{code:profileCode(values.filename)}},{saved:false});
       mountTool(output, validateTool({ kind: select.value, params: values }), {
         saved: false,
         live: ['asteroids', 'weather', 'space-weather'].includes(select.value),

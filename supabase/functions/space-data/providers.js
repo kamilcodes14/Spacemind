@@ -2,11 +2,16 @@ import {validateTool} from '../_shared/science-tools.js';
 import {HttpError} from '../_shared/http.js';
 const endpoints={horizons:'https://ssd.jpl.nasa.gov/api/horizons.api',mast:'https://mast.stsci.edu/api/v0/invoke',pds:'https://pds.nasa.gov/api/search/1/products',weather:'https://services.swpc.noaa.gov',launches:'https://ll.thespacedevs.com/2.3.0/launches/upcoming/'};
 // Bounded responses, request timeouts, and fixed upstream hosts. Never proxy user URLs.
-async function get(url,fetcher,options={}){
- const response=await fetcher(url,{...options,signal:AbortSignal.timeout(25000),headers:{Accept:'application/json',...options.headers}});
- if(!response.ok||!response.body)throw new HttpError(response.status===429?429:503,'This data source is temporarily unavailable. Please try again later.');
+async function get(url,fetcher,options={},parseTable=null){
+ const response=await fetcher(url,{...options,signal:AbortSignal.timeout(parseTable?8000:25000),headers:{Accept:'application/json',...options.headers}});
+ if(!response.ok||!response.body){
+  const error=new HttpError(response.status===429?429:503,'This data source is temporarily unavailable. Please try again later.');
+  error.upstreamStatus=response.status;
+  throw error;
+ }
  const reader=response.body.getReader();let size=0,text='';const decoder=new TextDecoder();
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>3_000_000){await reader.cancel();throw new HttpError(503,'The data source returned too much data. Narrow your query.');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();
+ if(parseTable)return parseTable(text);
  try{return JSON.parse(text.replace(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,token=>/^-?\d{16,}$/.test(token)?JSON.stringify(token):token));}catch{throw new HttpError(503,'The data source returned an unreadable response.');}
 }
 export function parseHorizons(data){
@@ -57,21 +62,106 @@ function weatherRecords(name, raw) {
   return rows.sort((a, b) => time(a) - time(b));
 }
 function recent(rows,count) { return rows.slice(-count); }
-export async function queryProvider(input,fetcher=fetch,env={}){
- let tool;try{tool=validateTool(input);}catch(e){throw new HttpError(422,e.message);}const {kind,params:p}=tool;
- const retrieved_at=new Date().toISOString();
- if(['gaia','esa','simbad','vizier','exoplanets'].includes(kind)){
+// CDS ASU table output has a metadata block and three schema lines. Never
+// convert Gaia source IDs to JS numbers, even when they look like integers.
+export function parseVizier(text,hr=false) {
+ const invalid=()=>{throw new HttpError(503,'VizieR returned an incomplete Gaia table.')};
+ if(!/^#Name:\s*I\/355\/gaiadr3\s*$/m.test(text)||/^#.*(?:Error=|QUERY_STATUS=ERROR)/im.test(text)) invalid();
+ const lines=text.split(/\r?\n/).filter(s=>s.trim()&&!s.startsWith('#'));
+ const fields=hr?['Source','RA_ICRS','DE_ICRS','Plx','e_Plx','Gmag','BP-RP']:['Source','RA_ICRS','DE_ICRS','Plx','Gmag'];
+ if(lines.length<3||lines.length>(hr?203:103)||lines[0].trim()!==fields.join('\t')||
+    lines[1].trim()!==(hr?'deg\tdeg\tmas\tmas\tmag\tmag':'deg\tdeg\tmas\tmag')||
+    lines[2].split('\t').length!==fields.length||!/^(-+\t)+-+$/.test(lines[2]))invalid();
+ return lines.slice(3).map(line=>{
+  const cells=line.split('\t').map(s=>s.trim());
+  if(cells.length!==fields.length||!/^\d{1,19}$/.test(cells[0]))invalid();
+  const row={Source:cells[0]};
+  for(let i=1;i<fields.length;i++){
+   const n=finite(cells[i]);
+   if(n===null&&(cells[i]||i<3))invalid();
+   row[fields[i]]=n
+  }
+  if(row.RA_ICRS<0||row.RA_ICRS>=360||Math.abs(row.DE_ICRS)>90)invalid();
+  return row
+ });
+}
+export function catalogueQuery(input){
+  const {kind,params:p}=validateTool(input);
+  if(!['gaia','esa','simbad','vizier','exoplanets'].includes(kind))throw Error('Unsupported public catalogue.');
+  if(kind==='vizier'){
+   const query=new URLSearchParams({'-source':'I/355/gaiadr3','-c':p.ra+' '+(p.dec>=0?'+':'')+p.dec,'-c.rd':String(p.radius),'-out':'Source,RA_ICRS,DE_ICRS,Plx,Gmag','-out.max':'100'});
+   return {u:'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?'+query,provider:'CDS VizieR · Gaia DR3 · CfA mirror'};
+  }
   const cone=(ra,dec)=>`1=CONTAINS(POINT('ICRS',${ra},${dec}),CIRCLE('ICRS',${p.ra},${p.dec},${p.radius}))`;
   const configs={
    gaia:['https://gea.esac.esa.int/tap-server/tap/sync',`SELECT TOP 200 source_id,ra,dec,parallax,parallax_over_error,phot_g_mean_mag,bp_rp FROM gaiadr3.gaia_source WHERE ${cone('ra','dec')} AND parallax>0 AND parallax_over_error>10 AND bp_rp IS NOT NULL`,'ESA Gaia DR3'],
    esa:['https://nxsa.esac.esa.int/tap-server/tap/sync',`SELECT TOP 50 observation_id,citext,ra,dec,start_utc,duration FROM xsa.v_all_observations WHERE ${cone('ra','dec')}`,'ESA XMM-Newton Science Archive'],
    simbad:['https://simbad.cds.unistra.fr/simbad/sim-tap/sync',`SELECT TOP 50 main_id,ra,dec,otype FROM basic WHERE ${cone('ra','dec')}`,'CDS SIMBAD'],
-   vizier:['https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync',`SELECT TOP 100 Source,RA_ICRS,DE_ICRS,Plx,Gmag FROM "I/355/gaiadr3" WHERE ${cone('RA_ICRS','DE_ICRS')}`,'CDS VizieR · Gaia DR3'],
    exoplanets:['https://exoplanetarchive.ipac.caltech.edu/TAP/sync',`SELECT TOP 50 pl_name,hostname,discoverymethod,disc_year,pl_orbper,pl_rade,pl_bmasse,sy_dist FROM pscomppars WHERE LOWER(pl_name) LIKE '%${String(p.query||'').toLowerCase().replaceAll("'","''").replaceAll('%','').replaceAll('_','')}%'`,'NASA Exoplanet Archive']
   };
-  const [endpoint,query,provider]=configs[kind];const u=endpoint+'?'+new URLSearchParams({REQUEST:'doQuery',LANG:'ADQL',FORMAT:'json',QUERY:query,query,format:'json'});
-  const data=await get(u,fetcher);const rows=Array.isArray(data)?data:(data.data||[]).map(row=>Object.fromEntries((data.metadata||[]).map((column,i)=>[column.name,row[i]])));
-  return {kind,provider,source:u,retrieved_at,request:p,rows,note:'Bounded catalogue sample, not exhaustive. Coordinates are ICRS degrees; Gaia parallax is mas, magnitudes are mag. Null values are missing measurements. Gaia HR samples require positive parallax and parallax/error > 10; extinction is not corrected.'};
+  const [endpoint,query,provider]=configs[kind];const u=endpoint+'?'+new URLSearchParams(kind==='exoplanets'?{query,format:'json'}:{REQUEST:'doQuery',LANG:'ADQL',FORMAT:'json',QUERY:query});
+  return {u,provider};
+}
+export async function queryProvider(input,fetcher=fetch,env={}){
+ let tool;try{tool=validateTool(input);}catch(e){throw new HttpError(422,e.message);}const {kind,params:p}=tool;
+ const retrieved_at=new Date().toISOString();
+ if(['gaia','esa','simbad','vizier','exoplanets'].includes(kind)){
+  let {u,provider}=catalogueQuery(tool);
+  let data;
+  try{
+   try{
+    data=kind==='vizier'?await get(u,fetcher,{redirect:'manual',headers:{Accept:'text/tab-separated-values, text/plain'}},parseVizier):await get(u,fetcher);
+   }catch(error){
+    // Never switch sources on throttling, auth or invalid query syntax.
+    if(kind==='vizier'&&([0,301,302,307,308,404,500,502,503,504].includes(error.upstreamStatus)||['TimeoutError','AbortError','TypeError'].includes(error.name))){
+     const tap=new URL(catalogueQuery({kind:'gaia',params:p}).u);
+     tap.searchParams.set('QUERY',`SELECT TOP 100 source_id,ra,dec,parallax,phot_g_mean_mag FROM gaiadr3.gaia_source WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',${p.ra},${p.dec},${p.radius}))`);
+     provider='ESA Gaia DR3 · VizieR fallback';
+     const result=await get(tap.href,fetcher);
+     if(!Array.isArray(result?.metadata)||result.metadata.map(x=>x?.name?.toLowerCase()).join(',')!=='source_id,ra,dec,parallax,phot_g_mean_mag'||!Array.isArray(result.data)||result.data.length>100)throw new HttpError(503,'Invalid ESA Gaia table.');
+     const rows=result.data.map(row=>{
+      if(!Array.isArray(row)||row.length!==5||!/^\d+$/.test(String(row[0]))||!row.slice(1,3).every(Number.isFinite)||!row.slice(3).every(v=>v===null||Number.isFinite(v)))throw new HttpError(503,'Invalid Gaia record.');
+      const [id,RA_ICRS,DE_ICRS,Plx,Gmag]=row;
+      return {Source:String(id),RA_ICRS,DE_ICRS,Plx,Gmag};
+     });
+     return {kind,provider,source:tap.href,retrieved_at,request:p,rows,fallback:true,note:'VizieR unavailable. ESA Gaia DR3, same cone, up to 100 rows in archive order. Samples can differ. ICRS degrees at J2016.0, parallax in mas, G in mag. No membership or quality cuts.'};
+    }
+    if(kind==='gaia'&&([502,503,504].includes(error.upstreamStatus)||error.name==='TimeoutError')){
+     const mirror=new URL(catalogueQuery({kind:'vizier',params:p}).u);
+     mirror.searchParams.set('-out','Source,RA_ICRS,DE_ICRS,Plx,e_Plx,Gmag,BP-RP');
+     mirror.searchParams.set('-out.max','200');
+     mirror.searchParams.set('Plx','>0');
+     u=mirror.href;
+     provider='Gaia DR3 · VizieR CfA fallback';
+     const sample=await get(u,fetcher,{redirect:'manual',headers:{Accept:'text/tab-separated-values, text/plain'}},text=>parseVizier(text,true));
+     const rows=sample.filter(r=>r.Plx>0&&r.e_Plx>0&&r.Plx/r.e_Plx>10&&r['BP-RP']!==null)
+      .map(r=>({source_id:r.Source,ra:r.RA_ICRS,dec:r.DE_ICRS,parallax:r.Plx,
+       parallax_over_error:r.Plx/r.e_Plx,phot_g_mean_mag:r.Gmag,bp_rp:r['BP-RP']}));
+     return {kind,provider,source:u,retrieved_at,request:p,rows,fallback:true,
+      note:'ESA unavailable. VizieR returned '+sample.length+' positive-parallax records (limit 200 before cuts). Using rounded parallax and error in mas, requiring ratio > 10 and measured BP−RP. This subset may differ from ESA. No extinction or membership correction.'};
+    }
+    if(kind!=='simbad'||![404,502,503,504].includes(error.upstreamStatus))throw error;
+    const mirror=new URL(u);
+    mirror.hostname='simbad.idia.ac.za';
+    u=mirror.href;
+    provider='CDS SIMBAD · IDIA mirror';
+    data=await get(u,fetcher);
+   }
+  }catch(e){
+   if(e.status===429)throw new HttpError(429,provider+' rate limit reached. Try later.');
+   if(e.name==='TimeoutError'||e.name==='AbortError')throw new HttpError(504,provider+' timed out. Try a narrower search.');
+   if(e.upstreamStatus)throw new HttpError(503,provider+' returned HTTP '+e.upstreamStatus+'. The catalogue query did not complete.');
+   if(e instanceof HttpError)throw e;
+   throw new HttpError(503,provider+' could not be reached.');
+  }
+  const invalid=()=>{throw new HttpError(503,provider+' returned an invalid catalogue response.')};
+  if(!Array.isArray(data)&&(!Array.isArray(data?.data)||!Array.isArray(data?.metadata)||!data.metadata.length||data.metadata.some(c=>!c?.name)))invalid();
+  const rows=Array.isArray(data)?data:data.data.map(row=>{
+   if(!Array.isArray(row)||row.length!==data.metadata.length)invalid();
+   return Object.fromEntries(data.metadata.map((column,i)=>[column.name,row[i]]))
+  });
+  if(rows.some(row=>!row||typeof row!=='object'||Array.isArray(row)||!Object.keys(row).length))invalid();
+  return {kind,provider,source:u,retrieved_at,request:p,rows,note:kind==='vizier'?'Up to 100 Gaia DR3 sources. Coordinates are ICRS degrees at epoch J2016.0, parallax in mas and G magnitude in mag. No quality or membership cuts applied.':'Bounded catalogue sample, not exhaustive. Coordinates are ICRS degrees; Gaia parallax is mas, magnitudes are mag. Null values are missing measurements. Gaia HR samples require positive parallax and parallax/error > 10; extinction is not corrected.'};
  }
  if(kind==='horizons'){
   const u=new URL(endpoints.horizons);u.search=new URLSearchParams({format:'json',COMMAND:`'${p.target}'`,CENTER:`'500@${p.observer}'`,MAKE_EPHEM:"'YES'",EPHEM_TYPE:"'VECTORS'",TLIST:`'${p.epoch.replace('T',' ').replace('Z','')}'`,TLIST_TYPE:"'CAL'",TIME_TYPE:"'UT'",OUT_UNITS:"'KM-S'",REF_PLANE:"'FRAME'",REF_SYSTEM:"'ICRF'",VEC_CORR:"'NONE'",VEC_TABLE:"'2'",CSV_FORMAT:"'YES'",OBJ_DATA:"'YES'"}).toString();

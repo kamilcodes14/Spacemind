@@ -1,3 +1,5 @@
+import { live } from './providers.js';
+import { scholarPapers, scholarFetch } from '../_shared/scholar.js';
 // Public bibliographic metadata only. Never send upload text or user identifiers.
 import { HttpError, fetchJSON } from '../_shared/http.js';
 import { cachedProvider } from '../_shared/provider-cache.js';
@@ -112,7 +114,7 @@ const endpoints = {
       url: /^https:\/\/openalex\.org\/W\d+$/i.test(p.id) ? p.id : null,
     }));
   },
-  async scholar(query, env, fetcher) {
+  async scholar(query, env, fetcher, admin) {
     const headers = env.SEMANTIC_SCHOLAR_API_KEY
       ? { 'x-api-key': env.SEMANTIC_SCHOLAR_API_KEY }
       : {};
@@ -121,12 +123,15 @@ const endpoints = {
       limit: String(MAX),
       fields: 'title,year,authors,externalIds,abstract',
     });
-    const data = await fetchJSON(
-      'https://api.semanticscholar.org/graph/v1/paper/search?' + args,
-      { headers },
-      fetcher,
-      12500,
-    );
+    const data =
+      admin && env.SEMANTIC_SCHOLAR_API_KEY?.trim()
+        ? { data: await scholarPapers(query, env, fetcher, admin, MAX) }
+        : await fetchJSON(
+            'https://api.semanticscholar.org/graph/v1/paper/search?' + args,
+            { headers },
+            scholarFetch(admin, fetcher),
+            12500,
+          );
     return compact(data.data ?? (data.total === 0 ? [] : null), (p) => ({
       title: p.title,
       year: p.year,
@@ -157,6 +162,31 @@ export async function searchLiterature(
   const sources = await Promise.all(
     Object.entries(endpoints).map(async ([id, search]) => {
       try {
+        // Share Discover's public hits and in-flight work. Never include a fallback.
+        if (
+          id === 'scholar' &&
+          admin &&
+          env.SEMANTIC_SCHOLAR_API_KEY?.trim() &&
+          query.length <= 100
+        ) {
+          const result = await live(
+            { kind: 'scholar', query },
+            env,
+            fetcher,
+            admin,
+          );
+          return {
+            id,
+            status: 'ok',
+            retrieved: result.retrieved_at,
+            cached: !!result.cached,
+            papers: compact(result.papers, (p) => ({
+              ...p,
+              arxiv: p.arxiv_id,
+              excerpt: p.snippet,
+            })),
+          };
+        }
         const data = await cachedProvider(
           admin,
           'literature:v1:' + id + ':' + query,

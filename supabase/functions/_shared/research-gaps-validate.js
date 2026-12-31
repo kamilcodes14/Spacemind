@@ -268,7 +268,7 @@ const EXPLICIT_GAP_RE =
   /\b(future work|further research|open questions?|remains? (?:unclear|unknown|unresolved)|we leave .+ for future|not (?:been )?addressed in this (?:work|paper|study)|beyond the scope of this|there is (?:a |an )?(?:need|lack) for|has yet to be (?:studied|investigated|examined)|remains? to be (?:studied|investigated|examined))\b/i;
 
 const LIMITATION_RE =
-  /\b(limitation|limited by|constrained by|we (?:do not|cannot) claim)\b/i;
+  /\b(limitations?|limited (?:by|to)|constrained by|(?:much |considerably |substantially )?less certain|cannot (?:rule out|exclude|distinguish|resolve|constrain)|(?:detection|identification|measurement) (?:is|remains) (?:tentative|uncertain)|(?:we|this study) (?:did not|could not|cannot|do not) (?:claim|test|measure|examine|resolve|distinguish|constrain)|(?:not|poorly) (?:well )?(?:constrained|matched|resolved)|small sample size|single observing cadence)\b/i;
 
 function gapRationale(type, quote) {
   const text = quote.replace(/\s+/g, ' ');
