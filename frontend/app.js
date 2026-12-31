@@ -109,6 +109,7 @@ async function enterWorkspace(user) {
   applyPreferences(user.settings);
   resetChat();
   if (user.localOnly) {
+    document.querySelectorAll('[data-remote-tool]').forEach((node) => { node.hidden = true; });
     $('chatTitle').textContent = 'Guest workspace';
     $('empty').querySelector('h1').textContent = 'Explore SpaceMind';
     $('empty').querySelector('p').textContent =
@@ -1094,3 +1095,40 @@ try {
   if (parentOrigin !== location.origin)
     window.parent.postMessage({ type: 'SPACEMIND_READY' }, parentOrigin);
 } catch {}
+
+
+function dashboardOpen(action) {
+  sidebar(false);
+  return action();
+}
+function dashboardPapers(action) {
+  return dashboardOpen(async () => {
+    try {
+      if (!window.SpaceMindPapers) throw Error('The research library is currently unavailable.');
+      await action(window.SpaceMindPapers);
+    } catch (e) { toast(e.message); }
+  });
+}
+$('researchHomeBtn').onclick = () => $('newChat').click();
+$('dashboardGapBtn').onclick = () => dashboardPapers((p) => p.openGap());
+$('dashboardEvidenceBtn').onclick = () => dashboardPapers((p) => p.openEvidence());
+$('dashboardProjectsBtn').onclick = () => dashboardPapers((p) => p.open('projects'));
+$('dashboardDataBtn').onclick = () => dashboardOpen(() => window.SpaceMindScience?.open('gaia'));
+$('dashboardTopLibrary').onclick = () => $('libraryBtn').click();
+$('dashboardAttachBtn').onclick = () => $('libraryBtn').click();
+$('dashboardHistoryBtn').onclick = () => {
+  $('dashboardHistory').scrollIntoView({ block: 'nearest' });
+  $('searchChats').focus();
+};
+$('toolSearch').oninput = () => {
+  const query = $('toolSearch').value.trim().toLowerCase();
+  for (const item of document.querySelectorAll('.dashboard-tool')) {
+    item.classList.toggle('dashboard-filtered', !item.textContent.toLowerCase().includes(query));
+  }
+};
+document.querySelectorAll('[data-dashboard-launch]').forEach((button) => {
+  button.onclick = () => $(button.dataset.dashboardLaunch).click();
+});
+for (const id of ['libraryBtn', 'pathsBtn', 'scienceBtn', 'nasaDataBtn', 'spaceWeatherBtn', 'settingsBtn']) {
+  $(id).addEventListener('click', () => sidebar(false), { capture: true });
+}
