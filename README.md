@@ -2,12 +2,20 @@
 
 **An AI-assisted astronomy and scientific research workspace.** SpaceMind combines cited research, paper and project organization, reproducible Python workflows, deterministic orbital calculations, and live astronomy data in one browser-based application.
 
-> **Project status — 22 December 2026:** SpaceMind is active research software; it is not presented as a peer-reviewed scientific instrument or a guarantee of correct AI answers. The feature list, related work, and limitations below distinguish shipped functionality from independent scientific validation.
+> **Project status — 31 December 2026:** SpaceMind is active research software; it is not presented as a peer-reviewed scientific instrument or a guarantee of correct AI answers. The feature list, related work, and limitations below distinguish shipped functionality from independent scientific validation.
 
 - **Repository:** [kamilcodes14/Spacemind](https://github.com/kamilcodes14/Spacemind)
 - **Hosted application:** [spacemind-frontend.vercel.app](https://spacemind-frontend.vercel.app)
 - **Setup and deployment:** [Supabase setup guide](docs/SUPABASE_SETUP.md)
 - **Mission Lab guide:** [docs/mission-lab.md](docs/mission-lab.md)
+
+## Start exploring
+
+Open the [hosted workspace](https://spacemind-frontend.vercel.app) as a guest. Choose a research mode or open a tool from the sidebar.
+
+- **AI Research:** ask “What is the circular orbital period of a satellite 400 km above Earth's surface?” The documented two-body circular-orbit model gives approximately **92.56 minutes**; compare the answer and its assumptions with the calculation contract below.
+- **Research Library → Discover:** look up a paper by topic, then inspect the returned source, metadata and original link. Provider availability depends on credentials and upstream services.
+- **Mission Lab:** open a scientific recipe, review the Python code, run it and inspect the output. The runtime is separate from chat.
 
 ## Available on `main`
 
@@ -17,11 +25,17 @@
 - Per-account settings for appearance, research preferences, and privacy.
 - Auto, Web, and Papers research modes, with Simple and Technical explanations.
 - Source links and excerpts, evidence warnings, follow-up prompts, copy, and retry controls.
-- Web research through Tavily; paper retrieval through the imported paper corpus, with optional Semantic Scholar results.
-- Project and paper workspace foundations for organizing research material.
+- Web research through Tavily; research-chat paper retrieval through the imported paper corpus, with optional Semantic Scholar results.
+- Research Library and Research Projects for organizing papers and research material; use Discover for external literature searches.
 - Claim-level checks connect factual statements to cited source passages and flag unsupported claims; these checks are heuristic, not independent scientific validation.
 - Paper-library intelligence and research-gap workflows grounded in selected papers.
 - PDF text extraction with local OCR for image-based pages, page provenance, and explicit warnings to verify equations, tables, and numbers.
+
+### Literature discovery and citation exploration
+- **Discover** supports arXiv, OpenAlex, NASA ADS and Semantic Scholar as distinct search integrations. Results retain provider metadata and original paper links when supplied by the source.
+- Citation graph and related-paper tools use NASA ADS or optional Semantic Scholar; OpenCitations provides DOI reference/citation links where available, not related-paper recommendations.
+- Bounded requests, queued Semantic Scholar access, caching, and clearly identified fallbacks help manage slower or rate-limited services. Provider errors, missing credentials, cached responses and alternate sources are not equivalent to live results from the selected provider.
+- Evidence Intelligence and Research Gap Finder support inspecting claim evidence and proposing candidate research questions; a candidate gap is not proof of novelty. Check the original papers and their methods.
 
 ### Scientific chat calculations
 Supported operations are computed by deterministic backend code after the model selects a tool and supplies validated inputs. The model-generated number is not used as the calculation result.
@@ -50,12 +64,14 @@ The browser Python runtime is for user-reviewed research workflows. Chat does no
 - NASA asteroid close-approach data through NeoWs.
 - NASA DONKI and NOAA solar activity feeds, including CME, flare, Kp, and alert information.
 - JPL Horizons ephemerides, STScI MAST observations and product metadata, NASA PDS search, and launch schedule data through the Mission Lab data tools.
+- Gaia DR3 catalogue exploration in Data Explorer. If the live VizieR query fails under supported conditions, a labelled ESA Gaia Archive fallback can be used. When both routes are unavailable, the default cone (RA 56.75°, Dec +24.12°, radius 0.10°) has a bundled, dated snapshot retrieved 31 December 2026. It contains 100 rows without quality or membership selection; it is not a live query, is not a Pleiades membership list, and does not cover arbitrary fields or Gaia DR4.
 - Provider attribution, retrieval timestamps, bounded requests, partial-failure reporting, and supported data exports.
 
 See [NASA Live Data](docs/NASA_LIVE_DATA.md) and [Mission Lab documentation](docs/mission-lab.md) for coverage, usage, and limitations.
 
 ### Interface and visualization
-- Responsive research workspace and mobile navigation.
+- Responsive research dashboard with organized sidebar navigation for AI Research, Research Library, Research Gap Finder, Evidence Intelligence, Research Projects, Mission Lab, NASA Live Data, Space Weather, Data Explorer, Learning Paths and Research History.
+- Research shortcuts for papers, candidate gaps, experiments and evidence; mobile navigation and question drafting while the guest session connects.
 - Interactive 3D astronomy scenes and controls for planets, moons, stars, galaxies, nebulae, black holes, and comets.
 - Reduced-motion support and adjustable scene quality and motion.
 - Orbit, transfer, and Lagrange-point visualizations.
@@ -77,8 +93,10 @@ flowchart TD
   FE --> EDGE[Supabase Edge Functions]
   EDGE --> LLM[Groq]
   EDGE --> SEARCH[Tavily]
-  EDGE --> PAPERS[Paper corpus and Semantic Scholar]
-  EDGE --> DATA[NASA and astronomy data providers]
+  EDGE --> PAPERS[Paper corpus and optional Semantic Scholar]
+  EDGE --> DISCOVER[Literature discovery and citation graph]
+  DISCOVER --> ARCHIVES[arXiv, OpenAlex, NASA ADS, Scholar, OpenCitations]
+  EDGE --> DATA[NASA, Gaia and astronomy data providers]
   FE --> LAB[Mission Lab]
   LAB --> PY[Sandboxed Pyodide runtime]
   PY --> SCI[NumPy, SciPy, Astropy, Matplotlib]
@@ -86,8 +104,9 @@ flowchart TD
 
 - **Frontend:** JavaScript application in `frontend/`; bundled into `dist/`.
 - **Authentication and database:** Supabase Auth and Postgres with row-level security.
-- **Hosted backend:** Supabase Edge Functions, including `research` and `space-data`.
-- **Model and retrieval providers:** Groq, Tavily, Semantic Scholar, and the imported paper corpus.
+- **Hosted backend:** Supabase Edge Functions, including `research`, `paper-discovery` and `space-data`.
+- **Model and chat retrieval:** Groq, Tavily, the imported paper corpus and optional Semantic Scholar.
+- **Literature discovery:** arXiv, OpenAlex, NASA ADS and Semantic Scholar; citation relationships through NASA ADS, OpenCitations and optional Semantic Scholar when supported. Availability depends on provider configuration and upstream service status.
 - **Scientific execution:** Pyodide in the browser; it is separate from the hosted chat Edge Functions.
 - **Legacy path:** the original local Python/Chroma research engine remains documented separately and does not share Supabase accounts automatically. See [LEGACY.md](LEGACY.md).
 
@@ -124,7 +143,13 @@ Python science tests can be run with the dependencies in `requirements-science.t
 
 ## Validation recorded on the default branch
 
-The Mission Lab repair merged as [PR #45](https://github.com/kamilcodes14/Spacemind/pull/45), commit [`14c15cd`](https://github.com/kamilcodes14/Spacemind/commit/14c15cd0c93453f5fc674ad3008552e721051935). Its recorded verification included:
+The redesigned dashboard and research-workspace improvements merged in [PR #60](https://github.com/kamilcodes14/Spacemind/pull/60). The reliability follow-up, [PR #61](https://github.com/kamilcodes14/Spacemind/pull/61), records the following staging checks across runs:
+
+- 394 automated tests passing.
+- 42 Python science tests passing.
+- 20 real-browser scenarios passing.
+
+Historical baseline: the Mission Lab repair merged as [PR #45](https://github.com/kamilcodes14/Spacemind/pull/45), commit [`14c15cd`](https://github.com/kamilcodes14/Spacemind/commit/14c15cd0c93453f5fc674ad3008552e721051935). Its recorded verification included:
 
 - 252/252 JavaScript tests passing.
 - 42 Python dataset, analysis, and recipe tests passing.
@@ -144,7 +169,7 @@ These results describe the tested commit and its covered paths. They do not prov
 - AI-generated explanations can be incomplete or wrong. Verify important claims against primary sources and domain expertise.
 - Deterministic calculations are limited to documented models, constants, input ranges, and assumptions. They are not full mission-design, n-body, or operational trajectory tools.
 - Pyodide workflows are bounded by browser memory, execution time, supported packages, and available network access.
-- NASA, NOAA, JPL, MAST, PDS, and launch feeds can be delayed, unavailable, partial, or subject to their own coverage and licensing constraints.
+- NASA, NOAA, JPL, MAST, PDS, Gaia, launch and literature services can be delayed, unavailable, partial, rate-limited, or subject to their own coverage and licensing constraints. A labelled offline sample or fallback is not proof of current provider availability.
 - Scanned-document OCR can misread equations, symbols, tables, and numbers; verify extracted content against the original.
 - The project is not a substitute for peer review, expert scientific judgment, or independent reproduction of consequential results.
 
