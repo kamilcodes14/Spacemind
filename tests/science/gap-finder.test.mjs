@@ -141,3 +141,28 @@ test('only sends the requested passage for an AI plan and never exposes a key', 
     (e) => e.status === 503 && !e.message.includes('TEST_SECRET'),
   );
 });
+
+test('paper identity requires compatible identifiers, not a matching title', () => {
+  const make = (id, doi = '', arxiv = '', title = 'Example Transit Study') => ({
+    id,
+    status: 'ok',
+    papers: [{ title, doi, arxiv, url: 'https://example.org/' + id, authors: [], year: 2026 }],
+  });
+  const check = (sources, groups) => {
+    // Verify both catalogue orders and provenance, not just the row count.
+    for (const inputs of [sources, [...sources].reverse()]) {
+      const rows = combinePapers(inputs);
+      const links = rows.map((r) => r.links.map((l) => {
+        assert.equal(l.url, 'https://example.org/' + l.id);
+        return l.id;
+      }).sort().join(',')).sort();
+      assert.deepEqual(links, groups.slice().sort());
+    }
+  };
+  check([make('a', '10.0000/MOCK-A'), make('b', 'https://doi.org/10.0000/mock-a')], ['a,b']);
+  check([make('a', '10.0000/mock-a'), make('b', '10.0000/mock-b')], ['a', 'b']);
+  check([make('a', '', 'arXiv:2601.12345v2'), make('b', '', 'https://arxiv.org/abs/2601.12345')], ['a,b']);
+  check([make('a', '', '2601.12345'), make('b', '10.0000/mock-a'), make('c', '10.0000/mock-a', '2601.12345', 'Alternate title')], ['a,b,c']);
+  check([make('a', '10.0000/mock-a', '2601.12345'), make('b', '10.0000/mock-b', '2601.12345'), make('c', '10.0000/mock-a')], ['a', 'b', 'c']);
+  check([make('a'), make('b', '10.0000/mock-a'), make('c')], ['a', 'b', 'c']);
+});
