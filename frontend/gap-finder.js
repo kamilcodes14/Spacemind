@@ -106,7 +106,7 @@ function showResults(host, data) {
         sources.length +
         ' catalogues responded · ' +
         papers.length +
-        ' distinct records in this sample',
+        ' records after identifier matching',
     ),
   );
   const q = encodeURIComponent(data.query);
@@ -137,7 +137,7 @@ function showResults(host, data) {
   }
   summary.append(
     note(
-      'This is a sample of related records. Check the original studies before drawing conclusions about novelty.',
+      'This is a sample of related records. Only consistent shared DOI or arXiv identifiers are combined; possible duplicates may remain. Check the original studies before drawing conclusions about novelty.',
     ),
   );
   host.replaceChildren(summary);
