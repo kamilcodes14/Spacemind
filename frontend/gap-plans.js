@@ -148,29 +148,66 @@ export function studyProposal(description, context = '') {
 }
 
 export function combinePapers(sources) {
-  const index = new Map(),
-    papers = [];
+  // Title matches alone are not enough to establish paper identity.
+  const records = [];
   for (const source of sources) {
     if (source.status !== 'ok') continue;
     for (const paper of source.papers) {
-      const keys = [
-        paper.doi && 'doi:' + paper.doi,
-        paper.arxiv && 'arxiv:' + paper.arxiv,
-        'title:' +
-          paper.title
-            .toLowerCase()
-            .replace(/[^\p{L}\p{N}]+/gu, ' ')
-            .trim(),
-      ].filter((k) => k && k !== 'title:');
-      let row = keys.map((k) => index.get(k)).find(Boolean);
-      if (!row) {
-        row = { ...paper, links: [] };
-        papers.push(row);
-      }
-      if (!row.links.some((l) => l.id === source.id))
-        row.links.push({ id: source.id, url: paper.url });
+      records.push({
+        paper,
+        sourceId: source.id,
+        doi: (paper.doi || '').trim()
+          .replace(/^doi:\s*/i, '')
+          .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+          .toLowerCase(),
+        arxiv: (paper.arxiv || '').trim()
+          .replace(/^arxiv:\s*/i, '')
+          .replace(/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\//i, '')
+          .replace(/\.pdf$/i, '')
+          .replace(/v\d+$/i, '')
+          .toLowerCase(),
+      });
+    }
+  }
+
+  // Follow strong identifier links, including a record that explicitly
+  // supplies both a DOI and an arXiv ID. The catalogue sample is bounded.
+  const seen = new Set();
+  const papers = [];
+  const add = (group) => {
+    const row = { ...group[0].paper, links: [] };
+    for (const { paper, sourceId, doi, arxiv } of group) {
+      if (!row.links.some((l) => l.id === sourceId))
+        row.links.push({ id: sourceId, url: paper.url });
       row.excerpt ||= paper.excerpt;
-      for (const k of keys) index.set(k, row);
+      row.doi ||= doi;
+      row.arxiv ||= arxiv;
+    }
+    papers.push(row);
+  };
+  for (const record of records) {
+    if (seen.has(record)) continue;
+    const group = [record];
+    seen.add(record);
+    for (let i = 0; i < group.length; i++) {
+      const current = group[i];
+      for (const other of records) {
+        if (seen.has(other)) continue;
+        if ((current.doi && current.doi === other.doi) ||
+            (current.arxiv && current.arxiv === other.arxiv)) {
+          group.push(other);
+          seen.add(other);
+        }
+      }
+    }
+    const dois = new Set(group.map((r) => r.doi).filter(Boolean));
+    const arxivs = new Set(group.map((r) => r.arxiv).filter(Boolean));
+    // Conflicting identifier chains are ambiguous. Keep every record
+    // separate rather than attach an unverified link to a different paper.
+    if (dois.size > 1 || arxivs.size > 1) {
+      for (const member of group) add([member]);
+    } else {
+      add(group);
     }
   }
   return papers.sort((a, b) => b.links.length - a.links.length);
